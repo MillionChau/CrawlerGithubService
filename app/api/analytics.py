@@ -1119,12 +1119,27 @@ async def get_trend_chart(
     if not selected_langs and all_clean_langs:
         selected_langs = all_clean_langs[:5]
 
+    ref_snapshots = selected_langs[0].get("snapshots", []) if selected_langs else []
     if period == "30d":
         labels = ["Tuần 1", "Tuần 2", "Tuần 3", "Tuần 4"]
     elif period == "1y":
-        labels = ["T11/25", "T12/25", "T1/26", "T2/26", "T3/26", "T4/26", "T5/26", "T6/26", "T7/26", "T8/26", "T9/26", "T10/26"]
+        if ref_snapshots:
+            labels = [
+                f"T{int(s['snapshot_date'][5:7])}/{s['snapshot_date'][2:4]}"
+                for s in ref_snapshots[-12:]
+                if s.get("snapshot_date") and len(s["snapshot_date"]) >= 7
+            ]
+        else:
+            labels = ["T12/25", "T1/26", "T2/26", "T3/26", "T4/26", "T5/26", "T6/26", "T7/26", "T8/26", "T9/26", "T10/26", "T11/26"]
     else:
-        labels = ["T5", "T6", "T7", "T8", "T9", "T10"]
+        if ref_snapshots:
+            labels = [
+                f"T{int(s['snapshot_date'][5:7])}"
+                for s in ref_snapshots
+                if s.get("snapshot_date") and len(s["snapshot_date"]) >= 7
+            ]
+        else:
+            labels = ["T5", "T6", "T7", "T8", "T9", "T10", "T11"]
 
     ecosystem_palette = {
         "Python": "#2563EB",
@@ -1148,8 +1163,8 @@ async def get_trend_chart(
         color = ecosystem_palette.get(lang_name, palette_colors[idx % len(palette_colors)])
         pts = lang.get("points", [])
         if len(pts) != len(labels) and pts:
-            if len(labels) == 4 and len(pts) >= 4:
-                pts = pts[-4:]
+            if len(pts) > len(labels):
+                pts = pts[-len(labels):]
             elif len(labels) > len(pts):
                 pts = [pts[0]] * (len(labels) - len(pts)) + pts
 
