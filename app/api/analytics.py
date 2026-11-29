@@ -17,6 +17,7 @@ from app.core.crawl_config import CrawlConfigManager
 from app.core.token_manager import token_manager
 from app.core.github_client import GithubClient
 from app.core.request_logging import get_system_log_buffer
+from app.core.rbac import require_admin
 from app.jobs.scheduler import reschedule_jobs, scheduled_daily_train_job
 from app.db.mongo import mongo_client
 
@@ -161,12 +162,12 @@ class CrawlConfigUpdateRequest(BaseModel):
     auto_report_categories: Optional[List[str]] = None
 
 
-@router.get("/crawl-config")
+@router.get("/crawl-config", dependencies=[require_admin()])
 async def get_crawl_config() -> Dict[str, Any]:
     return CrawlConfigManager.load_config()
 
 
-@router.post("/crawl-config")
+@router.post("/crawl-config", dependencies=[require_admin()])
 async def update_crawl_config(request: CrawlConfigUpdateRequest) -> Dict[str, Any]:
     update_data = {k: v for k, v in request.model_dump().items() if v is not None}
     success = CrawlConfigManager.save_config(update_data)
@@ -201,7 +202,7 @@ async def update_crawl_config(request: CrawlConfigUpdateRequest) -> Dict[str, An
     }
 
 
-@router.post("/retrain-now")
+@router.post("/retrain-now", dependencies=[require_admin()])
 async def trigger_retrain_now(background_tasks: BackgroundTasks) -> Dict[str, Any]:
     background_tasks.add_task(scheduled_daily_train_job)
     try:
@@ -1421,7 +1422,7 @@ async def get_system_overview() -> Dict[str, Any]:
 
 
 # Admin Logging Hub - System & Engine Logs
-@router.get("/system-logs", summary="Lấy danh sách nhật ký hệ thống đa dịch vụ (Admin Logging)")
+@router.get("/system-logs", summary="Lấy danh sách nhật ký hệ thống đa dịch vụ (Admin Logging)", dependencies=[require_admin()])
 async def get_system_logs(
     service: Optional[str] = Query(None, description="Lọc theo tên microservice"),
     level: Optional[str] = Query(None, description="Lọc theo level: INFO, WARNING, ERROR, SUCCESS"),
@@ -1580,7 +1581,7 @@ class UserActivityLogRequest(BaseModel):
     details: Optional[Dict[str, Any]] = None
 
 
-@router.get("/user-activity-logs", summary="Lấy danh sách nhật ký hành động người dùng thực tế (User Activity & Audit Logs)")
+@router.get("/user-activity-logs", summary="Lấy danh sách nhật ký hành động người dùng thực tế (User Activity & Audit Logs)", dependencies=[require_admin()])
 async def get_user_activity_logs(
     role: Optional[str] = Query(None, description="Lọc theo vai trò: Admin, Moderator, Member, Guest"),
     action: Optional[str] = Query(None, description="Lọc theo danh mục hành động: AUTH, CONTENT, MODERATION, ANALYTICS, SECURITY, SYSTEM"),
@@ -1636,7 +1637,7 @@ async def get_user_activity_logs(
     }
 
 
-@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới")
+@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới", dependencies=[require_admin()])
 async def record_user_activity(req: UserActivityLogRequest) -> Dict[str, Any]:
     """
     Ghi nhận một sự kiện hành động của người dùng vào collection user_activity_logs trong MongoDB Atlas.
@@ -1660,7 +1661,7 @@ async def record_user_activity(req: UserActivityLogRequest) -> Dict[str, Any]:
     return {"status": "success", "message": "User activity recorded successfully.", "item": entry}
 
 
-@router.delete("/user-activity-logs", summary="Xóa hoặc làm sạch nhật ký hành động người dùng")
+@router.delete("/user-activity-logs", summary="Xóa hoặc làm sạch nhật ký hành động người dùng", dependencies=[require_admin()])
 async def clear_user_activity_logs(
     clear_type: str = Query("all", description="Loại xóa: 'mock' (chỉ xóa mock data cũ) hoặc 'all' (xóa sạch toàn bộ)")
 ) -> Dict[str, Any]:
@@ -1688,7 +1689,7 @@ async def clear_user_activity_logs(
     }
 
 
-@router.post("/user-activity-logs/seed-mock", summary="Chủ động khởi tạo dữ liệu mẫu nếu cần demo")
+@router.post("/user-activity-logs/seed-mock", summary="Chủ động khởi tạo dữ liệu mẫu nếu cần demo", dependencies=[require_admin()])
 async def seed_mock_user_activities() -> Dict[str, Any]:
     mongo_client.connect()
     if mongo_client.db is None:

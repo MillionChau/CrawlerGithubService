@@ -4,8 +4,13 @@ from pydantic import BaseModel
 from app.db.mongo import mongo_client
 from app.db.models import CrawlLogModel
 from app.core.crawl_control import crawl_control
+from app.core.rbac import require_admin
 
-router = APIRouter(prefix="/api/v1/crawl", tags=["Crawl History & Management (UC-76, UC-77, UC-79)"])
+router = APIRouter(
+    prefix="/api/v1/crawl",
+    tags=["Crawl History & Management (UC-76, UC-77, UC-79)"],
+    dependencies=[require_admin()],
+)
 
 
 class StopCrawlRequest(BaseModel):

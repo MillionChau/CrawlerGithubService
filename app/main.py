@@ -17,6 +17,7 @@ from app.api.token_management import router as token_management_router
 from app.api.tech_reports import router as tech_reports_router
 from app.core.token_manager import token_manager
 from app.core.request_logging import RequestLoggingMiddleware
+from app.core.rbac import require_admin
 
 
 @asynccontextmanager
@@ -83,7 +84,7 @@ async def scheduler_status():
     }
 
 
-@app.post("/scheduler/trigger-now")
+@app.post("/scheduler/trigger-now", dependencies=[require_admin()])
 async def trigger_scheduler_now(background_tasks: BackgroundTasks):
     background_tasks.add_task(scheduled_crawl_job)
     from app.api.analytics import log_user_activity_internal
@@ -106,7 +107,7 @@ async def trigger_scheduler_now(background_tasks: BackgroundTasks):
     }
 
 
-@app.post("/scheduler/trigger-update-now")
+@app.post("/scheduler/trigger-update-now", dependencies=[require_admin()])
 async def trigger_update_scheduler_now(background_tasks: BackgroundTasks):
     background_tasks.add_task(scheduled_update_existing_repos_job)
     from app.api.analytics import log_user_activity_internal
@@ -129,7 +130,7 @@ async def trigger_update_scheduler_now(background_tasks: BackgroundTasks):
     }
 
 
-@app.post("/scheduler/trigger-report-now")
+@app.post("/scheduler/trigger-report-now", dependencies=[require_admin()])
 async def trigger_report_scheduler_now(background_tasks: BackgroundTasks):
     """
     Kích hoạt tiến trình tự động phân tích dữ liệu & sinh báo cáo công nghệ AI ngay lập tức trong background.
@@ -156,7 +157,7 @@ async def trigger_report_scheduler_now(background_tasks: BackgroundTasks):
 
 
 
-@app.post("/crawl")
+@app.post("/crawl", dependencies=[require_admin()])
 async def trigger_crawl(query: str = "stars:>10000", max_repos: int = 5):
     pipeline = CrawlerPipeline()
     results = await pipeline.execute(query=query, max_repos=max_repos)
@@ -182,7 +183,7 @@ async def trigger_crawl(query: str = "stars:>10000", max_repos: int = 5):
     }
 
 
-@app.post("/repos/update-existing")
+@app.post("/repos/update-existing", dependencies=[require_admin()])
 async def trigger_update_existing_repos(batch_size: int = 5):
     pipeline = RepoUpdaterPipeline()
     summary = await pipeline.execute(batch_size=batch_size)
