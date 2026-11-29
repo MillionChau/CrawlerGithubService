@@ -2,8 +2,8 @@ import re
 import uuid
 from datetime import datetime
 from typing import Dict, Any, Optional, List
-from fastapi import APIRouter, HTTPException, Query, status
-from app.core.rbac import require_permission
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from app.core.rbac import _extract_roles, get_current_user, require_permission
 
 from app.db.mongo import mongo_client
 from app.db.models import (
@@ -27,9 +27,7 @@ def generate_slug(text: str) -> str:
     return f"{text}-{uuid.uuid4().hex[:6]}"
 
 
-# =============================================================================
 # CLIENT ENDPOINTS (UC-35, UC-36, UC-38)
-# =============================================================================
 
 @router.get("/api/v1/reports", summary="Xem danh sách báo cáo công nghệ đã xuất bản (UC-35)")
 async def get_published_reports(
@@ -72,7 +70,11 @@ async def get_published_report_detail(id_or_slug: str) -> Dict[str, Any]:
 
 
 @router.post("/api/v1/reports/{id}/like", summary="Thích / Bỏ thích báo cáo công nghệ (UC-38)")
-async def toggle_report_like(id: str, increment: bool = Query(True, description="True để like, False để unlike")) -> Dict[str, Any]:
+async def toggle_report_like(
+    id: str,
+    increment: bool = Query(True, description="True để like, False để unlike"),
+    current_user: dict = Depends(get_current_user),
+) -> Dict[str, Any]:
     """
     UC-38: Tương tác thả tim / yêu thích bài báo cáo phân tích công nghệ.
     """
@@ -100,7 +102,11 @@ async def get_report_comments(id: str) -> Dict[str, Any]:
 
 
 @router.post("/api/v1/reports/{id}/comments", summary="Gửi bình luận cho báo cáo công nghệ", status_code=status.HTTP_201_CREATED)
-async def add_report_comment(id: str, body: AddReportCommentRequest) -> Dict[str, Any]:
+async def add_report_comment(
+    id: str,
+    body: AddReportCommentRequest,
+    current_user: dict = Depends(get_current_user),
+) -> Dict[str, Any]:
     """
     Thành viên gửi bình luận đóng góp ý kiến hoặc phản biện cho bài báo cáo công nghệ.
     """
@@ -110,7 +116,14 @@ async def add_report_comment(id: str, body: AddReportCommentRequest) -> Dict[str
             detail="Nội dung bình luận không được để trống."
         )
 
-    comment = await mongo_client.add_tech_report_comment(id, body.dict())
+    payload = body.dict()
+    user_id = str(current_user.get("user_id") or current_user.get("sub") or "")
+    username = str(current_user.get("preferred_username") or current_user.get("name") or payload.get("author_name") or "User")
+    payload["user_id"] = user_id
+    payload["author_id"] = user_id
+    payload["author_name"] = username
+
+    comment = await mongo_client.add_tech_report_comment(id, payload)
     return {
         "status": "success",
         "message": "Bình luận đã được đăng tải thành công.",
@@ -119,10 +132,25 @@ async def add_report_comment(id: str, body: AddReportCommentRequest) -> Dict[str
 
 
 @router.delete("/api/v1/reports/{id}/comments/{comment_id}", summary="Xóa bình luận báo cáo công nghệ")
-async def delete_report_comment(id: str, comment_id: str) -> Dict[str, Any]:
+async def delete_report_comment(
+    id: str,
+    comment_id: str,
+    current_user: dict = Depends(get_current_user),
+) -> Dict[str, Any]:
     """
-    Xóa bình luận khỏi bài báo cáo.
+    Xóa bình luận khỏi bài báo cáo (chỉ tác giả hoặc Admin).
     """
+    user_id = str(current_user.get("user_id") or current_user.get("sub") or "")
+    roles = _extract_roles(current_user)
+    if "admin" not in roles:
+        comments = await mongo_client.get_tech_report_comments(id)
+        target = next((c for c in comments if str(c.get("id") or c.get("_id")) == comment_id), None)
+        if target is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy bình luận.")
+        owner_id = str(target.get("user_id") or target.get("author_id") or "")
+        if owner_id != user_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bạn không có quyền xóa bình luận này.")
+
     deleted = await mongo_client.delete_tech_report_comment(comment_id)
     return {
         "status": "success",
@@ -131,9 +159,7 @@ async def delete_report_comment(id: str, comment_id: str) -> Dict[str, Any]:
     }
 
 
-# =============================================================================
-# ADMIN CMS ENDPOINTS (UC-64 → UC-68)
-# =============================================================================
+# ADMIN CMS ENDPOINTS (UC-64 -> UC-68)
 
 @router.get("/api/v1/admin/reports", summary="Danh sách quản trị báo cáo công nghệ (UC-64)", dependencies=[require_permission("CONTENT_TECH_REPORTS.VIEW")])
 async def admin_get_reports(
@@ -161,9 +187,7 @@ async def admin_get_reports(
     }
 
 
-# =============================================================================
 # AI REPORT GENERATION & AI STATUS ENDPOINTS
-# =============================================================================
 
 @router.post("/api/v1/admin/reports/ai-generate", summary="Khởi tạo báo cáo công nghệ tự động bằng AI", status_code=status.HTTP_201_CREATED, dependencies=[require_permission("CONTENT_TECH_REPORTS.CREATE")])
 async def admin_ai_generate_report(body: GenerateAIReportRequest) -> Dict[str, Any]:

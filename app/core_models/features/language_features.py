@@ -70,9 +70,7 @@ class LanguageFeatureExtractor:
         total_stars = float(lang_data.get('total_stars', 0))
         total_forks = float(lang_data.get('total_forks', 0))
 
-        # ---------------------------------------------------------------------
         # 1. STOCK: Market Share & Log-Market Share Popularity / Density
-        # ---------------------------------------------------------------------
         # Lấy hoặc nội suy Market Share (%)
         star_market_share = lang_data.get("star_market_share_pct")
         if star_market_share is None:
@@ -101,9 +99,7 @@ class LanguageFeatureExtractor:
             repo_density = 40.0 + 55.0 * ((np.log1p(repo_market_share) - np.log1p(UNIVERSAL_REPO_SHARE_MIN)) / range_r_share)
         repo_density = float(np.clip(repo_density, 25.0, 95.0))
 
-        # ---------------------------------------------------------------------
         # 2. FLOW: Activity Coverage & Commit Cadence Intensity
-        # ---------------------------------------------------------------------
         if "ecosystem_activity_score" in lang_data and lang_data["ecosystem_activity_score"] is not None:
             ecosystem_activity = float(lang_data["ecosystem_activity_score"])
             coverage_pct = float(lang_data.get("activity_coverage_pct", 90.0))
@@ -128,9 +124,7 @@ class LanguageFeatureExtractor:
             ecosystem_activity = 0.50 * coverage_pct + 0.35 * intensity_score + 0.15 * fork_depth
         ecosystem_activity = float(np.clip(ecosystem_activity, 25.0, 95.0))
 
-        # ---------------------------------------------------------------------
         # 3. MOMENTUM: Regularized Growth, Volatility & Insufficient History
-        # ---------------------------------------------------------------------
         growth_status = str(lang_data.get("growth_status", "VALID"))
         raw_growth_score = lang_data.get("growth_momentum_score")
 
@@ -157,9 +151,7 @@ class LanguageFeatureExtractor:
             new_influx_pct = round(float(lang_data.get("new_influx_rate_pct", 2.0)), 2)
             churn_pct = round(float(lang_data.get("churn_rate_pct", 0.8)), 2)
 
-        # ---------------------------------------------------------------------
         # 4. CONFIDENCE SCORE (0.0 - 1.0)
-        # ---------------------------------------------------------------------
         # Phụ thuộc vào cỡ mẫu (N >= 30), tính liên tục của lịch sử, độ tương đồng cohort
         conf = 1.0
         if repo_count < 10:
@@ -179,9 +171,7 @@ class LanguageFeatureExtractor:
         confidence_score = round(float(np.clip(conf, 0.20, 1.0)), 2)
         confidence_level = "HIGH" if confidence_score >= 0.80 else ("MEDIUM" if confidence_score >= 0.55 else "LOW")
 
-        # ---------------------------------------------------------------------
         # 5. CẤU TRÚC SUB-METRICS TÁCH BIỆT (Specification V3 Schema)
-        # ---------------------------------------------------------------------
         absolute_metrics = {
             "repository_count": int(repo_count),
             "total_stars": int(total_stars),

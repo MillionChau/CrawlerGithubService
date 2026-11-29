@@ -8,10 +8,7 @@ from typing import List, Set
 import httpx
 from fastapi import Depends, HTTPException, Request, status
 
-JWT_SECRET = os.getenv(
-    "JwtSettings__Secret",
-    "DevRadarSecretKey_SuperSecureKeyForJWTTokenGeneration_2026_SecureApp",
-)
+JWT_SECRET = os.getenv("JwtSettings__Secret") or os.getenv("JWT_SECRET") or ""
 IDENTITY_BASE_URL = os.getenv("IDENTITY_SERVICE_URL", "http://identity-api:8080")
 
 
@@ -21,6 +18,12 @@ def _b64url_decode(segment: str) -> bytes:
 
 
 def _decode_and_verify_jwt(token: str) -> dict:
+    if not JWT_SECRET:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="JWT_SECRET chưa được cấu hình trên máy chủ.",
+        )
+
     parts = token.split(".")
     if len(parts) != 3:
         raise HTTPException(
@@ -117,6 +120,57 @@ def require_permission(perm_code: str):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Bạn không có quyền [{perm_code}] để thực hiện thao tác này.",
+            )
+        return payload
+
+    return Depends(_dependency)
+
+
+def _extract_bearer_payload(request: Request) -> dict:
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.lower().startswith("bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Thiếu Bearer Token xác thực.",
+        )
+
+    token = auth_header[7:].strip()
+    payload = _decode_and_verify_jwt(token)
+    user_id = str(payload.get("user_id") or payload.get("sub") or "")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token không chứa thông tin định danh người dùng.",
+        )
+    return payload
+
+
+def _extract_roles(payload: dict) -> Set[str]:
+    raw = (
+        payload.get("roles")
+        or payload.get("role")
+        or payload.get("http://schemas.microsoft.com/ws/2008/06/identity/claims/role")
+        or []
+    )
+    if isinstance(raw, str):
+        return {raw.lower()}
+    if isinstance(raw, list):
+        return {str(r).lower() for r in raw}
+    return set()
+
+
+async def get_current_user(request: Request) -> dict:
+    return _extract_bearer_payload(request)
+
+
+def require_admin():
+    async def _dependency(request: Request) -> dict:
+        payload = _extract_bearer_payload(request)
+        roles = _extract_roles(payload)
+        if "admin" not in roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chỉ Admin mới có quyền thực hiện thao tác này.",
             )
         return payload
 

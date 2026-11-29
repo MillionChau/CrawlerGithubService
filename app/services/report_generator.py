@@ -62,9 +62,7 @@ class TechReportGenerator:
         now_dt = datetime.now(timezone.utc)
         current_month_str = month_period or f"Tháng {now_dt.month}/{now_dt.year}"
 
-        # -------------------------------------------------------------
         # 1. Trường hợp: BÁO CÁO ĐÁNH GIÁ CHUYÊN SÂU REPOSITORY (REPOSITORY)
-        # -------------------------------------------------------------
         if category_clean == "REPOSITORY" or target_repo:
             repo_query = (target_repo or target_tech or "freeCodeCamp/freeCodeCamp").strip()
             mongo_client.connect()
@@ -226,9 +224,7 @@ class TechReportGenerator:
                 "analysis_date": now_dt.strftime("%Y-%m-%d")
             }
 
-        # -------------------------------------------------------------
         # 2. Trường hợp: BÁO CÁO BIẾN ĐỘNG XU HƯỚNG THÁNG (MONTHLY_TREND)
-        # -------------------------------------------------------------
         if category_clean == "MONTHLY_TREND":
             repos = await DatabaseDataLoader.get_all_repositories()
             lang_summaries = await DatabaseDataLoader.get_language_summary()
@@ -269,9 +265,7 @@ class TechReportGenerator:
                 "analysis_date": now_dt.strftime("%Y-%m-%d")
             }
 
-        # -------------------------------------------------------------
         # 3. Trường hợp: BÁO CÁO NGÔN NGỮ, FRAMEWORK, DEVOPS, XU HƯỚNG CHUNG (TREND)
-        # -------------------------------------------------------------
         repos = await DatabaseDataLoader.get_all_repositories()
         total_repos = len(repos)
 
@@ -376,9 +370,7 @@ class TechReportGenerator:
             else:
                 default_topic = "Báo cáo xu hướng công nghệ phần mềm và các dự án mã nguồn mở thịnh hành 2026"
 
-        # -------------------------------------------------------------
         # Gọi UnoRouter LLM với System Prompt Chuyên sâu & Yêu cầu Suy luận
-        # -------------------------------------------------------------
         ai_result = None
         if ai_client.is_available():
             try:
@@ -491,9 +483,7 @@ class TechReportGenerator:
             except Exception as e:
                 logger.warning(f"[ReportGenerator] LLM call failed or rate-limited ({e}). Falling back to Heuristic Reasoning Engine.")
 
-        # -------------------------------------------------------------
         # Kiểm tra chất lượng và độ hoàn chỉnh của bài viết sinh bởi AI
-        # -------------------------------------------------------------
         if ai_result:
             content_markdown = ai_result.get("content_markdown", "").strip()
             # Nếu nội dung quá ngắn (< 1500 ký tự) hoặc bị cắt cụt giữa chừng do chạm trần token của UnoRouter LLM
@@ -528,9 +518,7 @@ class TechReportGenerator:
                 "model_used": ai_client.model
             }
 
-        # -------------------------------------------------------------
         # Heuristic Analytical Reasoning Engine (Suy luận định lượng thực thụ)
-        # -------------------------------------------------------------
         logger.info(f"[ReportGenerator] Generating Heuristic Deductive Report for category '{category_clean}'.")
         return cls._generate_heuristic_report(
             topic=default_topic,
@@ -559,9 +547,7 @@ class TechReportGenerator:
         title = topic
         cat_upper = category.upper()
 
-        # =============================================================
         # NHÁNH 1: BÁO CÁO ĐÁNH GIÁ CHUYÊN SÂU KHO MÃ NGUỒN (REPOSITORY)
-        # =============================================================
         if cat_upper == "REPOSITORY":
             repo_name = metrics_context.get("repository", target_repo or "Repository")
             lang = metrics_context.get("primary_language", "General")
@@ -607,7 +593,7 @@ class TechReportGenerator:
 
 > **Executive Summary:** {summary}  
 > **Repository được phân tích:** `{repo_name}` (`{lang}`)  
-> **Chỉ số Sức khỏe Tổng thể (Health Score):** `{health_score}/100` — **Xếp loại:** `{grade}`  
+> **Chỉ số Sức khỏe Tổng thể (Health Score):** `{health_score}/100` - **Xếp loại:** `{grade}`  
 > **Thời điểm giám sát:** {metrics_context.get('analysis_date')} | **Engine:** DevRadar Cognitive Agent
 
 ---
@@ -640,7 +626,7 @@ Thay vì chỉ nhìn vào số lượng Stars bề nổi, DevRadar Agent đi sâ
 
 ### 2.3. Tuân thủ Tiêu chuẩn Mã nguồn mở (Open Source Standards)
 - **Tài liệu README & Hướng dẫn bắt đầu:** Đạt chuẩn hướng dẫn cài đặt và thiết lập môi trường.
-- **Giấy phép Bản quyền (License):** `{oss.get('license_name')}` — {'Hợp lệ cho môi trường doanh nghiệp thương mại' if oss.get('has_license') else 'Cần rà soát pháp lý bản quyền trước khi tích hợp'}.
+- **Giấy phép Bản quyền (License):** `{oss.get('license_name')}` - {'Hợp lệ cho môi trường doanh nghiệp thương mại' if oss.get('has_license') else 'Cần rà soát pháp lý bản quyền trước khi tích hợp'}.
 - **Quy trình Tự động hóa CI/CD:** {'Đã thiết lập GitHub Actions / Automated Workflows' if oss.get('has_cicd') else 'Chưa phát hiện CI/CD tự động đầy đủ'}.
 - **Chính sách Đóng góp (CONTRIBUTING):** {'Có quy chuẩn rõ ràng cho các bên thứ ba tham gia đóng góp' if oss.get('has_contributing') else 'Cần bổ sung tài liệu CONTRIBUTING chi tiết'}.
 
@@ -684,9 +670,7 @@ Thay vì chỉ nhìn vào số lượng Stars bề nổi, DevRadar Agent đi sâ
                 "model_used": "deductive-agent-engine-v2"
             }
 
-        # =============================================================
         # NHÁNH 2: BÁO CÁO BIẾN ĐỘNG XU HƯỚNG THÁNG (MONTHLY_TREND)
-        # =============================================================
         if cat_upper == "MONTHLY_TREND":
             period_str = metrics_context.get("period", "Tháng hiện tại")
             total_repos = metrics_context.get("total_system_repositories", 0)
@@ -767,10 +751,10 @@ Tại sao lại có sự chuyển dịch rõ rệt trong chu kỳ {period_str}? 
 Dựa trên phân tích hồi quy và tốc độ chuyển dịch trong tháng, Agent phân loại các công nghệ vào 4 vòng chiến lược:
 
 ```
-[ ADOPT - Áp dụng Ngay ]    ───> {leaders[0]['language'] if leaders else 'TypeScript'}, {leaders[1]['language'] if len(leaders) > 1 else 'Python'}
-[ TRIAL - Thử nghiệm Mở rộng ] ───> {gainers[0]['language'] if gainers else 'Rust'}, {gainers[1]['language'] if len(gainers) > 1 else 'Go'}
-[ ASSESS - Theo dõi Đánh giá ] ───> Frameworks thế hệ mới, WebAssembly Components
-[ HOLD - Hạn chế Triển khai Mới] ───> Legacy Monolithic Stacks, Thư viện thiếu hoạt động CI/CD
+[ ADOPT - Áp dụng Ngay ]    ---> {leaders[0]['language'] if leaders else 'TypeScript'}, {leaders[1]['language'] if len(leaders) > 1 else 'Python'}
+[ TRIAL - Thử nghiệm Mở rộng ] ---> {gainers[0]['language'] if gainers else 'Rust'}, {gainers[1]['language'] if len(gainers) > 1 else 'Go'}
+[ ASSESS - Theo dõi Đánh giá ] ---> Frameworks thế hệ mới, WebAssembly Components
+[ HOLD - Hạn chế Triển khai Mới] ---> Legacy Monolithic Stacks, Thư viện thiếu hoạt động CI/CD
 ```
 
 ### Kế hoạch Hành động Khuyến nghị (Next 30-90 Days):
@@ -793,9 +777,7 @@ Dựa trên phân tích hồi quy và tốc độ chuyển dịch trong tháng, 
                 "model_used": "deductive-trend-engine-v2"
             }
 
-        # =============================================================
         # NHÁNH 3: BÁO CÁO THEO CÔNG NGHỆ, NGÔN NGỮ, FRAMEWORK, DEVOPS (TREND / LANGUAGE)
-        # =============================================================
         tech_label = target_tech or "công nghệ mã nguồn mở"
         matching_count = metrics_context.get("matching_repositories_count", 0)
         total_stars = metrics_context.get("total_stars", 0)

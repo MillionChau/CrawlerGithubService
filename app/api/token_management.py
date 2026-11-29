@@ -1,9 +1,14 @@
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
+from app.core.rbac import require_admin
 from app.core.token_manager import token_manager
 
-router = APIRouter(prefix="/api/v1/crawl/tokens", tags=["GitHub Token Pool & Key Swap (Admin)"])
+router = APIRouter(
+    prefix="/api/v1/crawl/tokens",
+    tags=["GitHub Token Pool & Key Swap (Admin)"],
+    dependencies=[require_admin()],
+)
 
 
 class AddTokenRequest(BaseModel):

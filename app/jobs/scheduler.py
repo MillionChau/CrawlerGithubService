@@ -67,14 +67,14 @@ async def scheduled_update_existing_repos_job():
     Ưu tiên cập nhật các repositories lâu nhất chưa được đồng bộ.
     """
     batch_size = CrawlConfigManager.get_update_batch_size()
-    msg = f"[{datetime.now()}] 🔄 Triggering scheduled EXISTING REPOSITORIES UPDATE JOB (batch_size={batch_size})..."
+    msg = f"[{datetime.now()}] Triggering scheduled EXISTING REPOSITORIES UPDATE JOB (batch_size={batch_size})..."
     print(msg)
     logger.info(msg)
 
     try:
         pipeline = RepoUpdaterPipeline()
         summary = await pipeline.execute(batch_size=batch_size)
-        done_msg = f"[{datetime.now()}] ✅ Scheduled Existing Repos Update Job finished. Updated {summary.get('updated_count', 0)}/{summary.get('total_candidates', 0)} repositories."
+        done_msg = f"[{datetime.now()}] Scheduled Existing Repos Update Job finished. Updated {summary.get('updated_count', 0)}/{summary.get('total_candidates', 0)} repositories."
         print(done_msg)
         logger.info(done_msg)
     except Exception as e:
@@ -92,7 +92,7 @@ async def scheduled_daily_train_job():
     4. Đo đạc các chỉ số độ chính xác (MAE, RMSE, MAPE) & Kiểm tra sụt giảm hiệu năng.
     5. Lưu artifacts mô hình mới (.joblib) vào thư mục models/.
     """
-    msg = f"[{datetime.now()}] 🚀 Triggering DAILY MODEL RETRAINING, HISTORY SNAPSHOT & EVALUATION LOG JOB..."
+    msg = f"[{datetime.now()}] Triggering DAILY MODEL RETRAINING, HISTORY SNAPSHOT & EVALUATION LOG JOB..."
     print(msg)
     logger.info(msg)
     
@@ -166,7 +166,7 @@ async def scheduled_daily_train_job():
         path2 = model_manager.save_model(lang_health_model, "language_health", "lang_health_v1")
         
         done_msg = (
-            f"[{datetime.now()}] ✅ DAILY MODEL RETRAINING & EVALUATION COMPLETED!\n"
+            f"[{datetime.now()}] DAILY MODEL RETRAINING & EVALUATION COMPLETED!\n"
             f"   - Saved {n_repo_saved} Repo Snapshots, {n_lang_saved} Language Snapshots to MongoDB Atlas.\n"
             f"   - Performance Status: {perf_report['status']} | MAE: {metrics['mae']} | RMSE: {metrics['rmse']} | MAPE: {metrics['mape']}%\n"
             f"   - Saved Artifacts:\n"
@@ -190,7 +190,7 @@ async def scheduled_auto_generate_reports_job() -> Optional[Dict[str, Any]]:
         logger.info("[Auto Report Job] Tự động sinh báo cáo đang tạm tắt (auto_report_enabled=False).")
         return None
 
-    msg = f"[{datetime.now()}] 🧠 Triggering SCHEDULED AUTO TECH REPORT GENERATION JOB..."
+    msg = f"[{datetime.now()}] Triggering SCHEDULED AUTO TECH REPORT GENERATION JOB..."
     print(msg)
     logger.info(msg)
 
@@ -288,7 +288,7 @@ async def scheduled_auto_generate_reports_job() -> Optional[Dict[str, Any]]:
         await mongo_client.create_tech_report(report_dict)
 
         success_msg = (
-            f"[{datetime.now()}] ✅ AUTO TECH REPORT GENERATED & SAVED SUCCESSFULLY!\n"
+            f"[{datetime.now()}] AUTO TECH REPORT GENERATED & SAVED SUCCESSFULLY!\n"
             f"   - Title: {report_dict['title']}\n"
             f"   - Slug: {report_dict['slug']}\n"
             f"   - Status: {report_dict['status']}\n"

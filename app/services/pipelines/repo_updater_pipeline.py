@@ -83,7 +83,7 @@ class RepoUpdaterPipeline:
             return None
 
         owner, repo_name = full_name.split("/", 1)
-        logger.info(f"🔄 Updating repository data for: {owner}/{repo_name}")
+        logger.info(f"Updating repository data for: {owner}/{repo_name}")
 
         try:
             # 1. Fetch thông tin repo mới nhất
@@ -156,14 +156,14 @@ class RepoUpdaterPipeline:
                 try:
                     _, ok = await mongo_client.upsert_repository(clean_repo)
                     if ok:
-                        logger.info(f"✅ Updated & recorded history for '{clean_repo['full_name']}' in MongoDB Atlas.")
+                        logger.info(f"Updated & recorded history for '{clean_repo['full_name']}'in MongoDB Atlas.")
                 except Exception as e:
                     logger.warning(f"Failed to update '{clean_repo['full_name']}' in MongoDB Atlas: {e}")
             elif mongo_client.sync_db is not None:
                 try:
                     _, ok = mongo_client.sync_upsert_repository(clean_repo)
                     if ok:
-                        logger.info(f"✅ Updated & recorded history for '{clean_repo['full_name']}' in MongoDB Atlas (Sync Mode).")
+                        logger.info(f"Updated & recorded history for '{clean_repo['full_name']}'in MongoDB Atlas (Sync Mode).")
                 except Exception as e:
                     logger.warning(f"Failed sync update to MongoDB Atlas: {e}")
 
@@ -225,7 +225,7 @@ class RepoUpdaterPipeline:
                 updated_list = list(dict_by_id.values())
                 with open(json_path, 'w', encoding='utf-8') as f:
                     json.dump(updated_list, f, ensure_ascii=False, indent=4)
-                logger.info(f"✅ Updated {len(updated_repos)} repos in local 'crawled_data.json'.")
+                logger.info(f"Updated {len(updated_repos)} repos in local 'crawled_data.json'.")
             except Exception as e:
                 logger.warning(f"Failed to update local JSON file: {e}")
 

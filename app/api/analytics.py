@@ -17,6 +17,7 @@ from app.core.crawl_config import CrawlConfigManager
 from app.core.token_manager import token_manager
 from app.core.github_client import GithubClient
 from app.core.request_logging import get_system_log_buffer
+from app.core.rbac import require_admin
 from app.jobs.scheduler import reschedule_jobs, scheduled_daily_train_job
 from app.db.mongo import mongo_client
 
@@ -36,9 +37,7 @@ _tech_catalog_cache: Optional[Dict[str, Any]] = None
 _tech_catalog_cache_time: float = 0.0
 
 
-# -------------------------------------------------------------
 # Dynamic Real-time User Activity Logging Helper
-# -------------------------------------------------------------
 async def log_user_activity_internal(
     username: str = "system",
     display_name: Optional[str] = None,
@@ -92,9 +91,7 @@ async def log_user_activity_internal(
     return entry
 
 
-# -------------------------------------------------------------
 # Core ML Health & Trend Requests
-# -------------------------------------------------------------
 class RepoHealthRequest(BaseModel):
     full_name: str
     stars: int = 0
@@ -144,9 +141,7 @@ async def analyze_technology_trend(request: TrendAnalysisRequest) -> Dict[str, A
     return trend_analyzer.analyze(request.technology, request.series_values)
 
 
-# -------------------------------------------------------------
 # Crawler Dynamic Configuration Management (UC-80)
-# -------------------------------------------------------------
 class CrawlConfigUpdateRequest(BaseModel):
     crawl_interval_minutes: Optional[float] = None
     max_repos_per_job: Optional[int] = None
@@ -167,12 +162,12 @@ class CrawlConfigUpdateRequest(BaseModel):
     auto_report_categories: Optional[List[str]] = None
 
 
-@router.get("/crawl-config")
+@router.get("/crawl-config", dependencies=[require_admin()])
 async def get_crawl_config() -> Dict[str, Any]:
     return CrawlConfigManager.load_config()
 
 
-@router.post("/crawl-config")
+@router.post("/crawl-config", dependencies=[require_admin()])
 async def update_crawl_config(request: CrawlConfigUpdateRequest) -> Dict[str, Any]:
     update_data = {k: v for k, v in request.model_dump().items() if v is not None}
     success = CrawlConfigManager.save_config(update_data)
@@ -207,7 +202,7 @@ async def update_crawl_config(request: CrawlConfigUpdateRequest) -> Dict[str, An
     }
 
 
-@router.post("/retrain-now")
+@router.post("/retrain-now", dependencies=[require_admin()])
 async def trigger_retrain_now(background_tasks: BackgroundTasks) -> Dict[str, Any]:
     background_tasks.add_task(scheduled_daily_train_job)
     try:
@@ -231,9 +226,7 @@ async def trigger_retrain_now(background_tasks: BackgroundTasks) -> Dict[str, An
     }
 
 
-# -------------------------------------------------------------
 # Repository Health Lookup (SCR-11 / UC-34)
-# -------------------------------------------------------------
 @router.get("/repository-health/lookup", summary="Tra cứu sức khỏe chi tiết Repository thực tế từ MongoDB Atlas")
 async def lookup_repository_health(
     full_name: str = Query(..., description="Tên repository (owner/repo hoặc tên repo)")
@@ -1019,9 +1012,7 @@ async def get_model_performance_logs(
     return await DatabaseDataLoader.get_latest_model_performance_logs(limit=limit)
 
 
-# -------------------------------------------------------------
 # Developer Radar Chart & Compare (UC-39, UC-40)
-# -------------------------------------------------------------
 @router.get("/radar/{username}")
 async def get_developer_radar(username: str) -> Dict[str, Any]:
     h = int(hashlib.md5(username.lower().encode()).hexdigest(), 16)
@@ -1064,9 +1055,7 @@ async def compare_developers(
     }
 
 
-# -------------------------------------------------------------
 # Tech Ecosystem Dashboard & Trend Series (UC-10)
-# -------------------------------------------------------------
 @router.get("/tech-dashboard/trend-series", summary="Chuỗi dữ liệu xu hướng thực tế phục vụ biểu đồ Trend Chart")
 async def get_trend_chart(
     period: str = Query("90d", description="Khoảng thời gian: 30d, 90d, 1y"),
@@ -1172,9 +1161,7 @@ async def get_trend_chart(
     }
 
 
-# -------------------------------------------------------------
 # Technology Radar & Compare (UC-12 / SCR-12)
-# -------------------------------------------------------------
 async def get_tech_radar(tech: str) -> Dict[str, Any]:
     summary = await DatabaseDataLoader.get_language_summary()
     lang = next((l for l in summary if l.get("language", "").lower() == tech.lower()), None)
@@ -1422,9 +1409,7 @@ async def get_top_repositories(limit: int = Query(8, ge=1, le=50)) -> List[Dict[
     return []
 
 
-# -------------------------------------------------------------
 # System Overview (UC-81)
-# -------------------------------------------------------------
 @router.get("/system-overview", summary="Xem thống kê dữ liệu toàn hệ thống Admin (UC-81)")
 async def get_system_overview() -> Dict[str, Any]:
     overview = await mongo_client.get_system_overview()
@@ -1436,10 +1421,8 @@ async def get_system_overview() -> Dict[str, Any]:
     return overview
 
 
-# -------------------------------------------------------------
 # Admin Logging Hub - System & Engine Logs
-# -------------------------------------------------------------
-@router.get("/system-logs", summary="Lấy danh sách nhật ký hệ thống đa dịch vụ (Admin Logging)")
+@router.get("/system-logs", summary="Lấy danh sách nhật ký hệ thống đa dịch vụ (Admin Logging)", dependencies=[require_admin()])
 async def get_system_logs(
     service: Optional[str] = Query(None, description="Lọc theo tên microservice"),
     level: Optional[str] = Query(None, description="Lọc theo level: INFO, WARNING, ERROR, SUCCESS"),
@@ -1580,9 +1563,7 @@ async def get_system_logs(
     }
 
 
-# -------------------------------------------------------------
 # User Activity & Audit Logs (The Core Dynamic Logger Feature)
-# -------------------------------------------------------------
 class UserActivityLogRequest(BaseModel):
     username: str
     display_name: Optional[str] = None
@@ -1600,7 +1581,7 @@ class UserActivityLogRequest(BaseModel):
     details: Optional[Dict[str, Any]] = None
 
 
-@router.get("/user-activity-logs", summary="Lấy danh sách nhật ký hành động người dùng thực tế (User Activity & Audit Logs)")
+@router.get("/user-activity-logs", summary="Lấy danh sách nhật ký hành động người dùng thực tế (User Activity & Audit Logs)", dependencies=[require_admin()])
 async def get_user_activity_logs(
     role: Optional[str] = Query(None, description="Lọc theo vai trò: Admin, Moderator, Member, Guest"),
     action: Optional[str] = Query(None, description="Lọc theo danh mục hành động: AUTH, CONTENT, MODERATION, ANALYTICS, SECURITY, SYSTEM"),
@@ -1656,7 +1637,7 @@ async def get_user_activity_logs(
     }
 
 
-@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới")
+@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới", dependencies=[require_admin()])
 async def record_user_activity(req: UserActivityLogRequest) -> Dict[str, Any]:
     """
     Ghi nhận một sự kiện hành động của người dùng vào collection user_activity_logs trong MongoDB Atlas.
@@ -1680,7 +1661,7 @@ async def record_user_activity(req: UserActivityLogRequest) -> Dict[str, Any]:
     return {"status": "success", "message": "User activity recorded successfully.", "item": entry}
 
 
-@router.delete("/user-activity-logs", summary="Xóa hoặc làm sạch nhật ký hành động người dùng")
+@router.delete("/user-activity-logs", summary="Xóa hoặc làm sạch nhật ký hành động người dùng", dependencies=[require_admin()])
 async def clear_user_activity_logs(
     clear_type: str = Query("all", description="Loại xóa: 'mock' (chỉ xóa mock data cũ) hoặc 'all' (xóa sạch toàn bộ)")
 ) -> Dict[str, Any]:
@@ -1708,7 +1689,7 @@ async def clear_user_activity_logs(
     }
 
 
-@router.post("/user-activity-logs/seed-mock", summary="Chủ động khởi tạo dữ liệu mẫu nếu cần demo")
+@router.post("/user-activity-logs/seed-mock", summary="Chủ động khởi tạo dữ liệu mẫu nếu cần demo", dependencies=[require_admin()])
 async def seed_mock_user_activities() -> Dict[str, Any]:
     mongo_client.connect()
     if mongo_client.db is None:

@@ -66,10 +66,10 @@ class GithubClient:
                 # Xử lý khi bị Rate Limit (403, 429)
                 if response.status_code in (403, 429):
                     preview = token_entry.token_preview if token_entry else "anonymous"
-                    logger.warning(f"⚠️ GitHub API Rate Limit hit for {url} using token {preview}.")
+                    logger.warning(f"GitHub API Rate Limit hit for {url} using token {preview}.")
                     if token_entry:
                         await token_manager.mark_rate_limited(token_entry.token, int(reset_ts) if reset_ts else None)
-                        logger.info(f"🔄 Swapping token! Retrying request with next token in pool (attempt {attempt + 1}/{max_attempts})...")
+                        logger.info(f"Swapping token! Retrying request with next token in pool (attempt {attempt + 1}/{max_attempts})...")
                         await asyncio.sleep(0.5)
                         continue
                     else:
@@ -79,7 +79,7 @@ class GithubClient:
                 # Xử lý khi token bị 401 Unauthorized / Hết hạn
                 elif response.status_code == 401:
                     preview = token_entry.token_preview if token_entry else "anonymous"
-                    logger.error(f"❌ GitHub Token {preview} is expired/unauthorized (401).")
+                    logger.error(f"GitHub Token {preview} is expired/unauthorized (401).")
                     if token_entry:
                         await token_manager.mark_expired(token_entry.token)
                         continue
@@ -87,7 +87,7 @@ class GithubClient:
 
                 # Xử lý khi repository/resource không tồn tại hoặc bị đổi thành private (404)
                 elif response.status_code == 404:
-                    logger.info(f"ℹ️ GitHub repository or resource not found (404): {url}")
+                    logger.info(f"GitHub repository or resource not found (404): {url}")
                     return None
 
                 response.raise_for_status()
@@ -188,10 +188,10 @@ class GithubClient:
 
                     if response.status_code in (403, 429):
                         preview = token_entry.token_preview if token_entry else "anonymous"
-                        logger.warning(f"⚠️ GitHub GraphQL Rate Limit hit for token {preview}.")
+                        logger.warning(f"GitHub GraphQL Rate Limit hit for token {preview}.")
                         if token_entry:
                             await token_manager.mark_rate_limited(token_entry.token, int(reset_ts) if reset_ts else None)
-                            logger.info(f"🔄 Swapping GraphQL token! Retrying (attempt {attempt + 1}/{max_attempts})...")
+                            logger.info(f"Swapping GraphQL token! Retrying (attempt {attempt + 1}/{max_attempts})...")
                             await asyncio.sleep(0.5)
                             continue
                         return None
