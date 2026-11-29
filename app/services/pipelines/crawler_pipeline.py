@@ -7,6 +7,8 @@ from typing import List, Dict, Any, Optional
 from app.db.mongo import mongo_client
 from app.core.github_client import github_client
 from app.core.crawl_control import crawl_control
+from app.core.discord_notifier import send_crawl_quota_report
+from app.core.token_manager import token_manager
 from app.services.data_cleaner import DataCleaner
 from app.services.extractors.framework_engine import FrameworkRuleEngine
 from app.services.extractors.structure_scanner import StructureScanner
@@ -69,6 +71,19 @@ class CrawlerPipeline:
                 "status": "FAILED",
                 "error_message": str(e)
             })
+            try:
+                tokens = await token_manager.list_tokens()
+                await send_crawl_quota_report(
+                    job_name=f"Crawl ({trigger_type})",
+                    status="FAILED",
+                    processed_count=0,
+                    duration_seconds=duration,
+                    tokens=tokens,
+                    details=f"Query: `{query}`",
+                    error_message=str(e),
+                )
+            except Exception:
+                pass
             return []
 
         if not raw_repos:
@@ -230,6 +245,18 @@ class CrawlerPipeline:
                 "crawled_repo_names": crawled_repo_names,
                 "github_rate_limit_remaining": rate_limit_remaining
             })
+            try:
+                tokens = await token_manager.list_tokens()
+                await send_crawl_quota_report(
+                    job_name=f"Crawl ({trigger_type})",
+                    status=final_status,
+                    processed_count=len(results),
+                    duration_seconds=duration,
+                    tokens=tokens,
+                    details=f"Query: `{query}` | Mới: **{new_repos_count}** | Cập nhật: **{updated_repos_count}**",
+                )
+            except Exception:
+                pass
         finally:
             crawl_control.unregister_session(session_id)
 
