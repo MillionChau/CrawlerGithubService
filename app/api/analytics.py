@@ -36,9 +36,7 @@ _tech_catalog_cache: Optional[Dict[str, Any]] = None
 _tech_catalog_cache_time: float = 0.0
 
 
-# -------------------------------------------------------------
 # Dynamic Real-time User Activity Logging Helper
-# -------------------------------------------------------------
 async def log_user_activity_internal(
     username: str = "system",
     display_name: Optional[str] = None,
@@ -92,9 +90,7 @@ async def log_user_activity_internal(
     return entry
 
 
-# -------------------------------------------------------------
 # Core ML Health & Trend Requests
-# -------------------------------------------------------------
 class RepoHealthRequest(BaseModel):
     full_name: str
     stars: int = 0
@@ -144,9 +140,7 @@ async def analyze_technology_trend(request: TrendAnalysisRequest) -> Dict[str, A
     return trend_analyzer.analyze(request.technology, request.series_values)
 
 
-# -------------------------------------------------------------
 # Crawler Dynamic Configuration Management (UC-80)
-# -------------------------------------------------------------
 class CrawlConfigUpdateRequest(BaseModel):
     crawl_interval_minutes: Optional[float] = None
     max_repos_per_job: Optional[int] = None
@@ -231,9 +225,7 @@ async def trigger_retrain_now(background_tasks: BackgroundTasks) -> Dict[str, An
     }
 
 
-# -------------------------------------------------------------
 # Repository Health Lookup (SCR-11 / UC-34)
-# -------------------------------------------------------------
 @router.get("/repository-health/lookup", summary="Tra cứu sức khỏe chi tiết Repository thực tế từ MongoDB Atlas")
 async def lookup_repository_health(
     full_name: str = Query(..., description="Tên repository (owner/repo hoặc tên repo)")
@@ -1019,9 +1011,7 @@ async def get_model_performance_logs(
     return await DatabaseDataLoader.get_latest_model_performance_logs(limit=limit)
 
 
-# -------------------------------------------------------------
 # Developer Radar Chart & Compare (UC-39, UC-40)
-# -------------------------------------------------------------
 @router.get("/radar/{username}")
 async def get_developer_radar(username: str) -> Dict[str, Any]:
     h = int(hashlib.md5(username.lower().encode()).hexdigest(), 16)
@@ -1064,9 +1054,7 @@ async def compare_developers(
     }
 
 
-# -------------------------------------------------------------
 # Tech Ecosystem Dashboard & Trend Series (UC-10)
-# -------------------------------------------------------------
 @router.get("/tech-dashboard/trend-series", summary="Chuỗi dữ liệu xu hướng thực tế phục vụ biểu đồ Trend Chart")
 async def get_trend_chart(
     period: str = Query("90d", description="Khoảng thời gian: 30d, 90d, 1y"),
@@ -1172,9 +1160,7 @@ async def get_trend_chart(
     }
 
 
-# -------------------------------------------------------------
 # Technology Radar & Compare (UC-12 / SCR-12)
-# -------------------------------------------------------------
 async def get_tech_radar(tech: str) -> Dict[str, Any]:
     summary = await DatabaseDataLoader.get_language_summary()
     lang = next((l for l in summary if l.get("language", "").lower() == tech.lower()), None)
@@ -1422,9 +1408,7 @@ async def get_top_repositories(limit: int = Query(8, ge=1, le=50)) -> List[Dict[
     return []
 
 
-# -------------------------------------------------------------
 # System Overview (UC-81)
-# -------------------------------------------------------------
 @router.get("/system-overview", summary="Xem thống kê dữ liệu toàn hệ thống Admin (UC-81)")
 async def get_system_overview() -> Dict[str, Any]:
     overview = await mongo_client.get_system_overview()
@@ -1436,9 +1420,7 @@ async def get_system_overview() -> Dict[str, Any]:
     return overview
 
 
-# -------------------------------------------------------------
 # Admin Logging Hub - System & Engine Logs
-# -------------------------------------------------------------
 @router.get("/system-logs", summary="Lấy danh sách nhật ký hệ thống đa dịch vụ (Admin Logging)")
 async def get_system_logs(
     service: Optional[str] = Query(None, description="Lọc theo tên microservice"),
@@ -1580,9 +1562,7 @@ async def get_system_logs(
     }
 
 
-# -------------------------------------------------------------
 # User Activity & Audit Logs (The Core Dynamic Logger Feature)
-# -------------------------------------------------------------
 class UserActivityLogRequest(BaseModel):
     username: str
     display_name: Optional[str] = None

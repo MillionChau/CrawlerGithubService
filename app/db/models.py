@@ -126,9 +126,7 @@ class AddReportCommentRequest(BaseModel):
     author_id: Optional[str] = None
 
 
-# =============================================================================
 # LANGUAGE HEALTH V3 SCHEMAS (SPECIFICATION V3)
-# =============================================================================
 
 class StockMetrics(BaseModel):
     repository_count: int = Field(ge=0)

@@ -27,9 +27,7 @@ def generate_slug(text: str) -> str:
     return f"{text}-{uuid.uuid4().hex[:6]}"
 
 
-# =============================================================================
 # CLIENT ENDPOINTS (UC-35, UC-36, UC-38)
-# =============================================================================
 
 @router.get("/api/v1/reports", summary="Xem danh sách báo cáo công nghệ đã xuất bản (UC-35)")
 async def get_published_reports(
@@ -131,9 +129,7 @@ async def delete_report_comment(id: str, comment_id: str) -> Dict[str, Any]:
     }
 
 
-# =============================================================================
-# ADMIN CMS ENDPOINTS (UC-64 → UC-68)
-# =============================================================================
+# ADMIN CMS ENDPOINTS (UC-64 -> UC-68)
 
 @router.get("/api/v1/admin/reports", summary="Danh sách quản trị báo cáo công nghệ (UC-64)", dependencies=[require_permission("CONTENT_TECH_REPORTS.VIEW")])
 async def admin_get_reports(
@@ -161,9 +157,7 @@ async def admin_get_reports(
     }
 
 
-# =============================================================================
 # AI REPORT GENERATION & AI STATUS ENDPOINTS
-# =============================================================================
 
 @router.post("/api/v1/admin/reports/ai-generate", summary="Khởi tạo báo cáo công nghệ tự động bằng AI", status_code=status.HTTP_201_CREATED, dependencies=[require_permission("CONTENT_TECH_REPORTS.CREATE")])
 async def admin_ai_generate_report(body: GenerateAIReportRequest) -> Dict[str, Any]:

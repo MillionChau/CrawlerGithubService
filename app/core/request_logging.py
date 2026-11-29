@@ -67,7 +67,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
     Format đồng bộ với GatewayService và các service .NET để soi chéo
     một request xuyên qua hệ thống bằng trace id.
 
-    Mức log: >= 500 ERROR · >= 400 WARNING · còn lại INFO.
+    Mức log: >= 500 ERROR - >= 400 WARNING - còn lại INFO.
     Bỏ qua /health, /docs*, /redoc, /openapi.json và /analytics/system-logs để không làm nhiễu console.
     """
 

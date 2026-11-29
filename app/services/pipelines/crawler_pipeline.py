@@ -87,9 +87,7 @@ class CrawlerPipeline:
 
         raw_repos = raw_repos[:max_repos]
 
-        # -----------------------------------------------------------------
         # THỬ NGHIỆM 1: Cào dữ liệu cực nhanh bằng GitHub GraphQL API v4 (1 Request)
-        # -----------------------------------------------------------------
         try:
             graphql_nodes = await github_client.fetch_repositories_graphql(query=query, max_repos=max_repos)
             if graphql_nodes:
@@ -106,9 +104,7 @@ class CrawlerPipeline:
             print(warn_msg)
             logger.warning(warn_msg)
 
-        # -----------------------------------------------------------------
         # BƯỚC DỰ PHÒNG (FALLBACK): Cào bằng GitHub REST API v3 (N+1 Requests)
-        # -----------------------------------------------------------------
         if not results:
             logger.info("Running REST API v3 fallback pipeline...")
             for repo in raw_repos:
@@ -165,9 +161,7 @@ class CrawlerPipeline:
                     logger.error(f"Error processing REST repo {repo.get('name')}: {e}")
 
         try:
-            # -------------------------------------------------------------
             # Lưu / Upsert dữ liệu duy nhất vào MongoDB Atlas (kèm lưu lịch sử metric)
-            # -------------------------------------------------------------
             for clean_repo in results:
                 if mongo_client.db is not None:
                     try:
@@ -196,9 +190,7 @@ class CrawlerPipeline:
                 else:
                     new_repos_count += 1
 
-            # -------------------------------------------------------------
             # Lưu/Cập nhật file crawled_data.json local (dự phòng)
-            # -------------------------------------------------------------
             if results:
                 try:
                     existing_json = []
@@ -217,7 +209,7 @@ class CrawlerPipeline:
                     updated_list = list(dict_by_id.values())
                     with open(json_path, 'w', encoding='utf-8') as f:
                         json.dump(updated_list, f, ensure_ascii=False, indent=4)
-                    logger.info(f"✅ Saved total {len(updated_list)} repos to local 'crawled_data.json'.")
+                    logger.info(f"Saved total {len(updated_list)} repos to local 'crawled_data.json'.")
                 except Exception as e:
                     logger.warning(f"Failed to save local JSON file: {e}")
 

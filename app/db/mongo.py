@@ -158,9 +158,7 @@ class MongoDBClient:
         mem_doc = self._in_memory_crawl_logs.get(session_id)
         return dict(mem_doc) if mem_doc else None
 
-    # =========================================================================
     # SYSTEM OVERVIEW AGGREGATION (UC-81)
-    # =========================================================================
     async def get_system_overview(self) -> dict:
         """
         UC-81: Thống kê tổng hợp dữ liệu toàn hệ thống cho Admin:
@@ -292,9 +290,7 @@ class MongoDBClient:
 
         return overview
 
-    # =========================================================================
-    # TECH REPORTS REPOSITORY (UC-35 → UC-38, UC-64 → UC-68)
-    # =========================================================================
+    # TECH REPORTS REPOSITORY (UC-35 -> UC-38, UC-64 -> UC-68)
     async def create_tech_report(self, report_data: dict) -> str:
         """Tạo mới báo cáo công nghệ trong collection 'tech_reports'."""
         report_id = report_data.get("id")
