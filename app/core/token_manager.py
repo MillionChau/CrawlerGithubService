@@ -75,6 +75,23 @@ class TokenManager:
         self.current_index: int = 0
         self.lock = asyncio.Lock()
         self._initialized: bool = False
+        self._last_alert_at: Dict[str, datetime] = {}
+
+    async def _notify_discord(self, alert_key: str, message: str, cooldown_seconds: int = 600):
+        """Gửi cảnh báo token qua Discord Webhook (có cooldown chống spam)."""
+        webhook_url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+        if not webhook_url:
+            return
+        now = datetime.now(timezone.utc)
+        last_sent = self._last_alert_at.get(alert_key)
+        if last_sent and (now - last_sent).total_seconds() < cooldown_seconds:
+            return
+        self._last_alert_at[alert_key] = now
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                await client.post(webhook_url, json={"content": message})
+        except Exception as e:
+            logger.warning(f"Failed to send Discord alert ({alert_key}): {e}")
 
     async def initialize(self):
         """Khởi tạo danh sách token từ CSDL MongoDB hoặc cấu hình biến môi trường."""
@@ -152,6 +169,10 @@ class TokenManager:
 
         async with self.lock:
             if not self.tokens:
+                await self._notify_discord(
+                    "no_tokens",
+                    "⚠️ **[CrawlerGithubService]** Không có GitHub Token nào trong pool! Hãy thêm token trong Admin Crawler hoặc `.env`."
+                )
                 return None
 
             now = datetime.now(timezone.utc)
@@ -186,6 +207,10 @@ class TokenManager:
                     return candidate
 
             logger.error("ALL GitHub tokens in pool are currently RATE_LIMITED or EXPIRED!")
+            await self._notify_discord(
+                "all_exhausted",
+                f"🚨 **[CrawlerGithubService]** TẤT CẢ GitHub Token trong pool ({len(self.tokens)} token) đã **hết quota (RATE_LIMITED)** hoặc **hết hạn (EXPIRED)**! Hãy bổ sung token mới."
+            )
             return None
 
     async def mark_rate_limited(self, token_str: str, reset_timestamp: Optional[int] = None) -> Optional[TokenEntry]:
@@ -204,6 +229,10 @@ class TokenManager:
                     t.updated_at = datetime.now(timezone.utc)
                     logger.warning(f"Token #{idx + 1} ({t.token_preview}) marked as RATE_LIMITED until {t.reset_at}.")
                     await self._sync_token_to_db(t)
+                    await self._notify_discord(
+                        f"rate_limited:{t.token_id}",
+                        f"⚠️ **[CrawlerGithubService]** GitHub Token #{idx + 1} (`{t.token_preview}`) đã bị **RATE_LIMITED** đến `{t.reset_at}`."
+                    )
                     break
 
             # Tự động nhảy sang token tiếp theo
@@ -223,6 +252,10 @@ class TokenManager:
                     t.updated_at = datetime.utcnow()
                     logger.error(f"Token #{idx + 1} ({t.token_preview}) marked as EXPIRED (401 Bad Credentials).")
                     await self._sync_token_to_db(t)
+                    await self._notify_discord(
+                        f"expired:{t.token_id}",
+                        f"❌ **[CrawlerGithubService]** GitHub Token #{idx + 1} (`{t.token_preview}`) đã **EXPIRED (401 Bad Credentials)**! Hãy thay token mới."
+                    )
                     break
 
     async def update_quota(self, token_str: str, remaining: int, limit: int, reset_timestamp: Optional[int] = None):
