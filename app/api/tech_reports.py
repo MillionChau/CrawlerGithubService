@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from fastapi import APIRouter, HTTPException, Query, status
+from app.core.rbac import require_permission
 
 from app.db.mongo import mongo_client
 from app.db.models import (
@@ -134,7 +135,7 @@ async def delete_report_comment(id: str, comment_id: str) -> Dict[str, Any]:
 # ADMIN CMS ENDPOINTS (UC-64 → UC-68)
 # =============================================================================
 
-@router.get("/api/v1/admin/reports", summary="Danh sách quản trị báo cáo công nghệ (UC-64)")
+@router.get("/api/v1/admin/reports", summary="Danh sách quản trị báo cáo công nghệ (UC-64)", dependencies=[require_permission("CONTENT_TECH_REPORTS.VIEW")])
 async def admin_get_reports(
     page: int = Query(1, ge=1, description="Trang hiện tại"),
     limit: int = Query(20, ge=1, le=100, description="Số lượng bản ghi trên một trang"),
@@ -164,7 +165,7 @@ async def admin_get_reports(
 # AI REPORT GENERATION & AI STATUS ENDPOINTS
 # =============================================================================
 
-@router.post("/api/v1/admin/reports/ai-generate", summary="Khởi tạo báo cáo công nghệ tự động bằng AI", status_code=status.HTTP_201_CREATED)
+@router.post("/api/v1/admin/reports/ai-generate", summary="Khởi tạo báo cáo công nghệ tự động bằng AI", status_code=status.HTTP_201_CREATED, dependencies=[require_permission("CONTENT_TECH_REPORTS.CREATE")])
 async def admin_ai_generate_report(body: GenerateAIReportRequest) -> Dict[str, Any]:
     """
     Sử dụng UnoRouter LLM (kết hợp xoay vòng khóa AI API Key) và số liệu thu thập thực tế từ MongoDB
@@ -333,7 +334,7 @@ async def admin_get_ai_status() -> Dict[str, Any]:
     return ai_client.get_pool_status()
 
 
-@router.get("/api/v1/admin/reports/{id}", summary="Xem chi tiết báo cáo phía Admin (UC-65)")
+@router.get("/api/v1/admin/reports/{id}", summary="Xem chi tiết báo cáo phía Admin (UC-65)", dependencies=[require_permission("CONTENT_TECH_REPORTS.VIEW")])
 async def admin_get_report_detail(id: str) -> Dict[str, Any]:
     """
     UC-65: Quản trị viên xem đầy đủ nội dung bài viết và metrics snapshot để phê duyệt.
@@ -347,7 +348,7 @@ async def admin_get_report_detail(id: str) -> Dict[str, Any]:
     return report
 
 
-@router.post("/api/v1/admin/reports", summary="Tạo mới báo cáo công nghệ (UC-66)", status_code=status.HTTP_201_CREATED)
+@router.post("/api/v1/admin/reports", summary="Tạo mới báo cáo công nghệ (UC-66)", status_code=status.HTTP_201_CREATED, dependencies=[require_permission("CONTENT_TECH_REPORTS.CREATE")])
 async def admin_create_report(body: CreateTechReportRequest) -> Dict[str, Any]:
     """
     UC-66: Quản trị viên soạn thảo và lưu bản nháp báo cáo công nghệ mới.
@@ -383,7 +384,7 @@ async def admin_create_report(body: CreateTechReportRequest) -> Dict[str, Any]:
     }
 
 
-@router.put("/api/v1/admin/reports/{id}", summary="Cập nhật nội dung báo cáo công nghệ")
+@router.put("/api/v1/admin/reports/{id}", summary="Cập nhật nội dung báo cáo công nghệ", dependencies=[require_permission("CONTENT_TECH_REPORTS.CREATE")])
 async def admin_update_report(id: str, body: UpdateTechReportRequest) -> Dict[str, Any]:
     """
     Chỉnh sửa nội dung, danh mục, tags hoặc snapshot số liệu của báo cáo.
@@ -422,7 +423,7 @@ async def admin_update_report(id: str, body: UpdateTechReportRequest) -> Dict[st
     }
 
 
-@router.put("/api/v1/admin/reports/{id}/publish", summary="Duyệt xuất bản báo cáo phân tích (UC-66)")
+@router.put("/api/v1/admin/reports/{id}/publish", summary="Duyệt xuất bản báo cáo phân tích (UC-66)", dependencies=[require_permission("CONTENT_TECH_REPORTS.PUBLISH")])
 async def admin_publish_report(id: str) -> Dict[str, Any]:
     """
     UC-66: Quản trị viên phê duyệt xuất bản bài phân tích ra cộng đồng (trạng thái PUBLISHED).
@@ -448,7 +449,7 @@ async def admin_publish_report(id: str) -> Dict[str, Any]:
     }
 
 
-@router.put("/api/v1/admin/reports/{id}/hide", summary="Ẩn báo cáo phân tích (UC-67)")
+@router.put("/api/v1/admin/reports/{id}/hide", summary="Ẩn báo cáo phân tích (UC-67)", dependencies=[require_permission("CONTENT_TECH_REPORTS.PUBLISH")])
 async def admin_hide_report(id: str) -> Dict[str, Any]:
     """
     UC-67: Quản trị viên chuyển trạng thái báo cáo sang ARCHIVED để ẩn khỏi cộng đồng mà không làm mất dữ liệu.
@@ -471,7 +472,7 @@ async def admin_hide_report(id: str) -> Dict[str, Any]:
     }
 
 
-@router.delete("/api/v1/admin/reports/{id}", summary="Xóa vĩnh viễn báo cáo phân tích (UC-68)")
+@router.delete("/api/v1/admin/reports/{id}", summary="Xóa vĩnh viễn báo cáo phân tích (UC-68)", dependencies=[require_permission("CONTENT_TECH_REPORTS.DELETE")])
 async def admin_delete_report(id: str) -> Dict[str, Any]:
     """
     UC-68: Quản trị viên xóa vĩnh viễn báo cáo công nghệ khỏi cơ sở dữ liệu.
