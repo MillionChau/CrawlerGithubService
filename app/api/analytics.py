@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query, BackgroundTasks, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel
 import logging
@@ -17,7 +17,7 @@ from app.core.crawl_config import CrawlConfigManager
 from app.core.token_manager import token_manager
 from app.core.github_client import GithubClient
 from app.core.request_logging import get_system_log_buffer
-from app.core.rbac import require_admin
+from app.core.rbac import get_current_user, require_admin
 from app.jobs.scheduler import reschedule_jobs, scheduled_daily_train_job
 from app.db.mongo import mongo_client
 
@@ -1692,7 +1692,7 @@ async def get_user_activity_logs(
     }
 
 
-@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới", dependencies=[require_admin()])
+@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới", dependencies=[Depends(get_current_user)])
 async def record_user_activity(req: UserActivityLogRequest) -> Dict[str, Any]:
     """
     Ghi nhận một sự kiện hành động của người dùng vào collection user_activity_logs trong MongoDB Atlas.
