@@ -54,7 +54,7 @@ def test_crawl_history_and_stop_with_admin_jwt(client):
     with patch("app.api.crawl_history.mongo_client") as mock_mongo, patch(
         "app.api.crawl_history.crawl_control"
     ) as mock_control:
-        mock_mongo.get_crawl_history = AsyncMock(return_value=[{"session_id": "sess-1", "status": "SUCCESS"}])
+        mock_mongo.get_crawl_logs = AsyncMock(return_value=(1, [{"session_id": "sess-1", "status": "SUCCESS"}]))
         mock_mongo.get_crawl_log_by_id = AsyncMock(return_value={"session_id": "sess-1", "status": "RUNNING"})
         mock_mongo.update_crawl_log = AsyncMock(return_value=True)
         mock_control.get_active_sessions.return_value = ["sess-1"]
@@ -70,10 +70,10 @@ def test_crawl_history_and_stop_with_admin_jwt(client):
 
 def test_public_tech_reports_list_and_detail(client):
     with patch("app.api.tech_reports.mongo_client") as mock_mongo:
-        mock_mongo.list_tech_reports = AsyncMock(
-            return_value=([{"id": "rep-1", "slug": "rust-2026", "title": "Rust 2026", "status": "PUBLISHED"}], 1)
+        mock_mongo.get_tech_reports = AsyncMock(
+            return_value=(1, [{"id": "rep-1", "slug": "rust-2026", "title": "Rust 2026", "status": "PUBLISHED"}])
         )
-        mock_mongo.get_tech_report = AsyncMock(
+        mock_mongo.get_tech_report_by_id_or_slug = AsyncMock(
             return_value={"id": "rep-1", "slug": "rust-2026", "title": "Rust 2026", "status": "PUBLISHED"}
         )
 
@@ -111,8 +111,8 @@ def test_forecast_and_trend_series_are_consistent(client):
     with patch("app.api.analytics.DatabaseDataLoader.get_aggregated_clean_language_evaluations", AsyncMock(return_value=clean_go)), patch(
         "app.api.analytics.mongo_client.get_system_overview", AsyncMock(return_value={"total_repositories": 55155, "health_distribution": {}, "recent_crawls_7d": []})
     ):
-        trend_res = client.get("/tech-dashboard/trend-series?languages=Go")
-        forecast_res = client.get("/forecast?technology=Go&steps=3&metric=health_score")
+        trend_res = client.get("/analytics/tech-dashboard/trend-series?languages=Go")
+        forecast_res = client.get("/analytics/forecast?technology=Go&steps=3&metric=health_score")
 
         assert trend_res.status_code == 200
         assert forecast_res.status_code == 200

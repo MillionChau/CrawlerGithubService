@@ -115,8 +115,23 @@ async def test_github_client_auto_swap_on_403():
 
 
 @pytest.mark.asyncio
-async def test_admin_token_api_endpoints():
+async def test_admin_token_api_endpoints(monkeypatch):
+    import base64
+    import hashlib
+    import hmac
+    import json
+    import time
+    from app.core import rbac as rbac_module
     from app.core.token_manager import token_manager
+
+    secret = "test-crawler-jwt-secret-123456"
+    monkeypatch.setattr(rbac_module, "JWT_SECRET", secret)
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()).rstrip(b"=").decode()
+    payload = base64.urlsafe_b64encode(
+        json.dumps({"sub": "admin-1", "user_id": "admin-1", "roles": ["Admin"], "exp": int(time.time()) + 3600}).encode()
+    ).rstrip(b"=").decode()
+    sig = base64.urlsafe_b64encode(hmac.new(secret.encode("utf-8"), f"{header}.{payload}".encode("utf-8"), hashlib.sha256).digest()).rstrip(b"=").decode()
+    headers = {"Authorization": f"Bearer {header}.{payload}.{sig}"}
 
     token_manager.tokens = []
     token_manager._initialized = True
@@ -124,7 +139,7 @@ async def test_admin_token_api_endpoints():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # 1. GET tokens ban đầu rỗng
-        res = await client.get("/api/v1/crawl/tokens")
+        res = await client.get("/api/v1/crawl/tokens", headers=headers)
         assert res.status_code == 200
         assert res.json()["total"] == 0
 
@@ -135,7 +150,7 @@ async def test_admin_token_api_endpoints():
             json=lambda: {"resources": {"core": {"remaining": 4990, "limit": 5000}}}
         )
         with patch("app.core.token_manager.httpx.AsyncClient", return_value=mock_verify_client):
-            res_add = await client.post("/api/v1/crawl/tokens", json={
+            res_add = await client.post("/api/v1/crawl/tokens", headers=headers, json={
                 "token": "ghp_mock_admin_token_9876543210",
                 "description": "Admin Added Token"
             })
@@ -145,16 +160,16 @@ async def test_admin_token_api_endpoints():
             assert data["description"] == "Admin Added Token"
 
         # 3. GET lại danh sách
-        res_list = await client.get("/api/v1/crawl/tokens")
+        res_list = await client.get("/api/v1/crawl/tokens", headers=headers)
         assert res_list.status_code == 200
         assert res_list.json()["total"] == 1
 
         # 4. PATCH toggle
-        res_toggle = await client.patch(f"/api/v1/crawl/tokens/{token_id}/toggle", json={"is_active": False})
+        res_toggle = await client.patch(f"/api/v1/crawl/tokens/{token_id}/toggle", headers=headers, json={"is_active": False})
         assert res_toggle.status_code == 200
         assert res_toggle.json()["token"]["status"] == "DISABLED"
 
         # 5. DELETE token
-        res_del = await client.delete(f"/api/v1/crawl/tokens/{token_id}")
+        res_del = await client.delete(f"/api/v1/crawl/tokens/{token_id}", headers=headers)
         assert res_del.status_code == 200
         assert res_del.json()["status"] == "success"
