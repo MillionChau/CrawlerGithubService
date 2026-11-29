@@ -1412,10 +1412,9 @@ async def get_repositories_paginated(
 
         # Lấy danh sách ngôn ngữ thực tế từ MongoDB (cache 5 phút để tối ưu phân trang)
         now_ts = time.time()
-        cached_langs = getattr(get_paginated_repositories, "_cached_langs", None)
-        cached_at = getattr(get_paginated_repositories, "_cached_at", 0.0)
-        if cached_langs is not None and (now_ts - cached_at) < 300:
-            top_langs = cached_langs
+        cache = globals().setdefault("_REPO_LANG_CACHE", {"langs": None, "at": 0.0})
+        if cache["langs"] is not None and (now_ts - cache["at"]) < 300:
+            top_langs = cache["langs"]
         else:
             lang_pipeline = [
                 {"$match": {"primary_language": {"$nin": [None, ""]}}},
@@ -1424,8 +1423,8 @@ async def get_repositories_paginated(
             ]
             lang_docs = await mongo_client.db["repositories"].aggregate(lang_pipeline).to_list(length=300)
             top_langs = [str(d["_id"]).strip() for d in lang_docs if d.get("_id") and str(d["_id"]).strip()]
-            get_paginated_repositories._cached_langs = top_langs
-            get_paginated_repositories._cached_at = now_ts
+            cache["langs"] = top_langs
+            cache["at"] = now_ts
 
         total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
 
