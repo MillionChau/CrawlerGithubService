@@ -11,7 +11,15 @@ def _format_reset_time(reset_ts: Any) -> str:
     if not reset_ts:
         return "N/A"
     try:
-        dt = datetime.fromtimestamp(int(reset_ts), tz=timezone.utc).astimezone()
+        if isinstance(reset_ts, (int, float)) or (isinstance(reset_ts, str) and reset_ts.isdigit()):
+            dt = datetime.fromtimestamp(int(reset_ts), tz=timezone.utc).astimezone()
+        elif isinstance(reset_ts, datetime):
+            dt = (reset_ts if reset_ts.tzinfo else reset_ts.replace(tzinfo=timezone.utc)).astimezone()
+        else:
+            dt = datetime.fromisoformat(str(reset_ts).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.astimezone()
         return dt.strftime("%H:%M:%S")
     except Exception:
         return str(reset_ts)
@@ -43,10 +51,12 @@ async def send_crawl_quota_report(
 
     for idx, t in enumerate(tokens, start=1):
         preview = t.get("token_preview") or f"token-{idx}"
-        rem = int(t.get("rate_limit_remaining") or 0)
-        lim = int(t.get("rate_limit_limit") or 5000)
+        rem_raw = t.get("remaining") if t.get("remaining") is not None else t.get("rate_limit_remaining")
+        lim_raw = t.get("limit") if t.get("limit") is not None else t.get("rate_limit_limit")
+        rem = int(rem_raw if rem_raw is not None else 0)
+        lim = int(lim_raw if lim_raw is not None else 5000)
         t_status = str(t.get("status") or "ACTIVE").upper()
-        is_active = t.get("is_active", True)
+        is_active = t.get("is_active", True) and t_status != "DISABLED"
 
         if is_active and t_status == "ACTIVE":
             total_remaining += rem
@@ -57,7 +67,8 @@ async def send_crawl_quota_report(
             expired_count += 1
 
         pct = round((rem / lim) * 100, 1) if lim > 0 else 0.0
-        reset_str = _format_reset_time(t.get("rate_limit_reset"))
+        reset_raw = t.get("reset_at") if t.get("reset_at") is not None else t.get("rate_limit_reset")
+        reset_str = _format_reset_time(reset_raw)
         icon = "🟢" if (is_active and t_status == "ACTIVE" and pct > 20) else ("🟡" if t_status == "ACTIVE" else "🔴")
         token_lines.append(f"{icon} `{preview}` — **{rem}/{lim}** ({pct}%) | `{t_status}` | reset `{reset_str}`")
 

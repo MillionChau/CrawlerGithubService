@@ -900,54 +900,94 @@ async def get_technology_forecast(
     if not isinstance(metric, str):
         metric = "health_score"
 
-    history_docs = await DatabaseDataLoader.get_language_health_history(language=technology, limit=30)
-    
     history_records = []
-    if history_docs and len(history_docs) >= 1:
-        # Gom nhóm snapshot theo tháng (YYYY-MM) và lấy snapshot mới nhất của mỗi tháng
-        monthly_map = {}
-        for doc in history_docs:
-            raw_ts = str(doc.get("snapshot_date") or doc.get("evaluated_at") or "")[:10]
-            if not raw_ts:
-                continue
-            month_key = raw_ts[:7]  # 'YYYY-MM'
-            val = float(doc.get("health_score", 85.0))
-            if metric == "popularity_score":
-                val = float(doc.get("metrics", {}).get("popularity_score", val))
-            elif metric == "growth_momentum_score":
-                val = float(doc.get("metrics", {}).get("growth_momentum_score", val))
-            monthly_map[month_key] = round(val, 2)
+    # Đồng nhất nguồn dữ liệu sạch với /tech-dashboard/trend-series khi metric == "health_score"
+    if metric == "health_score":
+        clean_evals = await DatabaseDataLoader.get_aggregated_clean_language_evaluations(languages=[technology])
+        if clean_evals and clean_evals[0].get("snapshots"):
+            snaps = clean_evals[0]["snapshots"]
+            monthly_map: Dict[str, float] = {}
+            for idx, snap in enumerate(snaps):
+                raw_ts = str(snap.get("snapshot_date") or "")[:7]
+                if not raw_ts or len(raw_ts) < 7:
+                    # Fallback theo thứ tự tháng lùi từ hiện tại nếu snapshot thiếu snapshot_date
+                    past_date = datetime.utcnow() - timedelta(days=(len(snaps) - 1 - idx) * 30)
+                    raw_ts = past_date.strftime("%Y-%m")
+                monthly_map[raw_ts] = round(float(snap.get("health_score", 85.0)), 2)
 
-        sorted_months = sorted(monthly_map.keys())
-        if len(sorted_months) >= 3:
-            history_records = [{"timestamp": m, "value": monthly_map[m]} for m in sorted_months]
+            sorted_months = sorted(monthly_map.keys())
+            if len(sorted_months) >= 3:
+                history_records = [{"timestamp": m, "value": monthly_map[m]} for m in sorted_months]
+            elif sorted_months:
+                base_val = monthly_map[sorted_months[0]]
+                h = int(hashlib.md5(technology.encode('utf-8')).hexdigest()[:6], 16)
+                trend_step = ((h % 5) - 1) * 0.35 + 0.3
+                first_dt = datetime.strptime(sorted_months[0] + "-01", "%Y-%m-%d")
+                needed = 6 - len(sorted_months)
+                for i in range(needed, 0, -1):
+                    past_date = first_dt - timedelta(days=i * 30)
+                    v = max(50.0, min(99.0, base_val - i * trend_step))
+                    history_records.append({
+                        "timestamp": past_date.strftime("%Y-%m"),
+                        "value": round(v, 2)
+                    })
+                for m in sorted_months:
+                    history_records.append({"timestamp": m, "value": monthly_map[m]})
+
+    if not history_records:
+        history_docs = await DatabaseDataLoader.get_language_health_history(language=technology, limit=30)
+        # Lọc dữ liệu sạch giống get_aggregated_clean_language_evaluations (tránh outlier repository_count < 3)
+        clean_docs = [
+            d for d in (history_docs or [])
+            if 10.0 <= float(d.get("health_score", 0.0)) <= 100.0
+            and int(d.get("repository_count", 0)) >= 3
+        ] or (history_docs or [])
+
+        if clean_docs:
+            # Gom nhóm snapshot theo tháng (YYYY-MM) và lấy snapshot mới nhất của mỗi tháng
+            monthly_map = {}
+            for doc in clean_docs:
+                raw_ts = str(doc.get("snapshot_date") or doc.get("evaluated_at") or "")[:10]
+                if not raw_ts:
+                    continue
+                month_key = raw_ts[:7]  # 'YYYY-MM'
+                val = float(doc.get("health_score", 85.0))
+                if metric == "popularity_score":
+                    val = float(doc.get("metrics", {}).get("popularity_score", val))
+                elif metric == "growth_momentum_score":
+                    val = float(doc.get("metrics", {}).get("growth_momentum_score", val))
+                monthly_map[month_key] = round(val, 2)
+
+            sorted_months = sorted(monthly_map.keys())
+            if len(sorted_months) >= 3:
+                history_records = [{"timestamp": m, "value": monthly_map[m]} for m in sorted_months]
+            elif sorted_months:
+                base_val = monthly_map[sorted_months[-1]]
+                h = int(hashlib.md5(technology.encode('utf-8')).hexdigest()[:6], 16)
+                trend_step = ((h % 5) - 1) * 0.35 + 0.3
+                now = datetime.utcnow()
+                for i in range(5, len(sorted_months) - 1, -1):
+                    past_date = now - timedelta(days=i * 30)
+                    v = max(50.0, min(99.0, base_val - i * trend_step))
+                    history_records.append({
+                        "timestamp": past_date.strftime("%Y-%m"),
+                        "value": round(v, 2)
+                    })
+                for m in sorted_months:
+                    history_records.append({"timestamp": m, "value": monthly_map[m]})
         else:
-            base_val = monthly_map[sorted_months[-1]]
             h = int(hashlib.md5(technology.encode('utf-8')).hexdigest()[:6], 16)
-            trend_step = ((h % 5) - 1) * 0.35 + 0.3
+            base = 75.0 + (h % 18)
+            trend_factor = ((h % 5) - 2) * 0.4
             now = datetime.utcnow()
-            for i in range(5, len(sorted_months) - 1, -1):
+            for i in range(6, 0, -1):
                 past_date = now - timedelta(days=i * 30)
-                v = max(50.0, min(99.0, base_val - i * trend_step))
+                noise = ((h * i) % 7 - 3) * 0.15
+                val = max(50.0, min(99.0, base + (6 - i) * trend_factor + noise))
                 history_records.append({
                     "timestamp": past_date.strftime("%Y-%m"),
-                    "value": round(v, 2)
+                    "value": round(val, 2)
                 })
-            for m in sorted_months:
-                history_records.append({"timestamp": m, "value": monthly_map[m]})
-    else:
-        h = int(hashlib.md5(technology.encode('utf-8')).hexdigest()[:6], 16)
-        base = 75.0 + (h % 18)
-        trend_factor = ((h % 5) - 2) * 0.4
-        now = datetime.utcnow()
-        for i in range(6, 0, -1):
-            past_date = now - timedelta(days=i * 30)
-            noise = ((h * i) % 7 - 3) * 0.15
-            val = max(50.0, min(99.0, base + (6 - i) * trend_factor + noise))
-            history_records.append({
-                "timestamp": past_date.strftime("%Y-%m"),
-                "value": round(val, 2)
-            })
 
     forecast_result = forecasting_service.predict_technology(
         technology=technology,
