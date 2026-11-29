@@ -604,7 +604,7 @@ Dựa trên dữ liệu cào chuyên sâu từ GitHub API và các mô hình h�
 
 | Trục Đánh giá Năng lực | Điểm số (0-100) | Đánh giá Trạng thái | Ý nghĩa Kỹ thuật Thực tế |
 | :--- | :---: | :---: | :--- |
-| **Chất lượng Mã nguồn (Code Quality)** | `{components.get('code_quality', 85)}` | Tối ưu | Phản ánh cấu trúc thư mục, quy chuẩn kiểm thử và độ hoàn thiện tài liệu kỹ thuật. |
+| **Mức độ Bảo trì & Vận hành (Maintenance)** | `{components.get('code_quality', 85)}` | Tối ưu | Phản ánh khả năng xử lý issue/PR tồn đọng, quy trình CI/CD và độ hoàn thiện tài liệu vận hành repo. |
 | **Tần suất Hoạt động (Activity Frequency)** | `{components.get('activity_frequency', 75)}` | {'Rất tích cực' if components.get('activity_frequency', 75) >= 80 else 'Bình thường'} | Nhịp độ commit đều đặn qua các tuần, duy trì khả năng giải quyết issues tồn đọng. |
 | **Hỗ trợ Cộng đồng (Community Support)** | `{components.get('community_support', 85)}` | Lan tỏa mạnh | Mạng lưới contributors đa dạng, giảm thiểu rủi ro phụ thuộc vào một cá nhân (Bus Factor). |
 | **Chiều sâu Kỹ thuật (Technical Depth)** | `{components.get('technical_depth', 80)}` | Chuẩn mực | Khả năng module hóa, độ phức tạp kiến trúc và mức độ tích hợp các chuẩn hiện đại. |

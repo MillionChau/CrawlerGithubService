@@ -8,6 +8,8 @@ from typing import List, Dict, Any, Optional
 from app.db.mongo import mongo_client
 from app.core.github_client import github_client
 from app.core.crawl_control import crawl_control
+from app.core.discord_notifier import send_crawl_quota_report
+from app.core.token_manager import token_manager
 from app.services.data_cleaner import DataCleaner
 
 logger = logging.getLogger(__name__)
@@ -237,4 +239,16 @@ class RepoUpdaterPipeline:
             "updated_repos": [r.get("full_name") for r in updated_repos]
         }
         logger.info(f"RepoUpdaterPipeline completed: {summary}")
+        try:
+            tokens = await token_manager.list_tokens()
+            await send_crawl_quota_report(
+                job_name="Repo Updater",
+                status="SUCCESS" if failed_count == 0 else "PARTIAL",
+                processed_count=len(updated_repos),
+                duration_seconds=0.0,
+                tokens=tokens,
+                details=f"Ứng viên: **{len(candidates)}** | Thành công: **{len(updated_repos)}** | Lỗi: **{failed_count}**",
+            )
+        except Exception:
+            pass
         return summary
