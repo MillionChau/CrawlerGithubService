@@ -1410,10 +1410,22 @@ async def get_repositories_paginated(
                 "last_synced_at": doc.get("last_synced_at") or doc.get("updated_at") or ""
             })
 
-        top_langs = [
-            "Python", "TypeScript", "JavaScript", "Go", "Rust", "C++", "Java", "C#",
-            "PHP", "Swift", "Kotlin", "Shell", "Ruby", "HTML", "Dart", "Scala", "Markdown"
-        ]
+        # Lấy danh sách ngôn ngữ thực tế từ MongoDB (cache 5 phút để tối ưu phân trang)
+        now_ts = time.time()
+        cached_langs = getattr(get_paginated_repositories, "_cached_langs", None)
+        cached_at = getattr(get_paginated_repositories, "_cached_at", 0.0)
+        if cached_langs is not None and (now_ts - cached_at) < 300:
+            top_langs = cached_langs
+        else:
+            lang_pipeline = [
+                {"$match": {"primary_language": {"$nin": [None, ""]}}},
+                {"$group": {"_id": "$primary_language", "count": {"$sum": 1}}},
+                {"$sort": {"count": -1}},
+            ]
+            lang_docs = await mongo_client.db["repositories"].aggregate(lang_pipeline).to_list(length=300)
+            top_langs = [str(d["_id"]).strip() for d in lang_docs if d.get("_id") and str(d["_id"]).strip()]
+            get_paginated_repositories._cached_langs = top_langs
+            get_paginated_repositories._cached_at = now_ts
 
         total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
 
