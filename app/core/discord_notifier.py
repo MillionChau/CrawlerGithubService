@@ -74,6 +74,17 @@ async def send_crawl_quota_report(
 
     overall_pct = round((total_remaining / total_limit) * 100, 1) if total_limit > 0 else 0.0
 
+    # Giảm nhiễu Crawler monitor: chỉ gửi khi có lỗi, token hết hạn/rate-limit, không còn token hoặc quota < 30%
+    has_issue = (
+        status == "FAILED"
+        or expired_count > 0
+        or rate_limited_count > 0
+        or not tokens
+        or (total_limit > 0 and overall_pct < 30.0)
+    )
+    if not has_issue and os.getenv("CRAWL_REPORT_ALWAYS", "false").lower() != "true":
+        return
+
     # Chọn màu Embed theo mức độ rủi ro
     if status == "FAILED" or expired_count > 0 or (total_limit > 0 and overall_pct < 10) or not tokens:
         color = 0xE74C3C  # Red
