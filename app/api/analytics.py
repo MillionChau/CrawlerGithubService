@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query, BackgroundTasks, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel
 import logging
@@ -17,7 +17,7 @@ from app.core.crawl_config import CrawlConfigManager
 from app.core.token_manager import token_manager
 from app.core.github_client import GithubClient
 from app.core.request_logging import get_system_log_buffer
-from app.core.rbac import require_admin
+from app.core.rbac import get_current_user, require_admin
 from app.jobs.scheduler import reschedule_jobs, scheduled_daily_train_job
 from app.db.mongo import mongo_client
 
@@ -1119,12 +1119,27 @@ async def get_trend_chart(
     if not selected_langs and all_clean_langs:
         selected_langs = all_clean_langs[:5]
 
+    ref_snapshots = selected_langs[0].get("snapshots", []) if selected_langs else []
     if period == "30d":
         labels = ["Tuần 1", "Tuần 2", "Tuần 3", "Tuần 4"]
     elif period == "1y":
-        labels = ["T11/25", "T12/25", "T1/26", "T2/26", "T3/26", "T4/26", "T5/26", "T6/26", "T7/26", "T8/26", "T9/26", "T10/26"]
+        if ref_snapshots:
+            labels = [
+                f"T{int(s['snapshot_date'][5:7])}/{s['snapshot_date'][2:4]}"
+                for s in ref_snapshots[-12:]
+                if s.get("snapshot_date") and len(s["snapshot_date"]) >= 7
+            ]
+        else:
+            labels = ["T12/25", "T1/26", "T2/26", "T3/26", "T4/26", "T5/26", "T6/26", "T7/26", "T8/26", "T9/26", "T10/26", "T11/26"]
     else:
-        labels = ["T5", "T6", "T7", "T8", "T9", "T10"]
+        if ref_snapshots:
+            labels = [
+                f"T{int(s['snapshot_date'][5:7])}"
+                for s in ref_snapshots
+                if s.get("snapshot_date") and len(s["snapshot_date"]) >= 7
+            ]
+        else:
+            labels = ["T5", "T6", "T7", "T8", "T9", "T10", "T11"]
 
     ecosystem_palette = {
         "Python": "#2563EB",
@@ -1148,8 +1163,8 @@ async def get_trend_chart(
         color = ecosystem_palette.get(lang_name, palette_colors[idx % len(palette_colors)])
         pts = lang.get("points", [])
         if len(pts) != len(labels) and pts:
-            if len(labels) == 4 and len(pts) >= 4:
-                pts = pts[-4:]
+            if len(pts) > len(labels):
+                pts = pts[-len(labels):]
             elif len(labels) > len(pts):
                 pts = [pts[0]] * (len(labels) - len(pts)) + pts
 
@@ -1395,10 +1410,21 @@ async def get_repositories_paginated(
                 "last_synced_at": doc.get("last_synced_at") or doc.get("updated_at") or ""
             })
 
-        top_langs = [
-            "Python", "TypeScript", "JavaScript", "Go", "Rust", "C++", "Java", "C#",
-            "PHP", "Swift", "Kotlin", "Shell", "Ruby", "HTML", "Dart", "Scala", "Markdown"
-        ]
+        # Lấy danh sách ngôn ngữ thực tế từ MongoDB (cache 5 phút để tối ưu phân trang)
+        now_ts = time.time()
+        cache = globals().setdefault("_REPO_LANG_CACHE", {"langs": None, "at": 0.0})
+        if cache["langs"] is not None and (now_ts - cache["at"]) < 300:
+            top_langs = cache["langs"]
+        else:
+            lang_pipeline = [
+                {"$match": {"primary_language": {"$nin": [None, ""]}}},
+                {"$group": {"_id": "$primary_language", "count": {"$sum": 1}}},
+                {"$sort": {"count": -1}},
+            ]
+            lang_docs = await mongo_client.db["repositories"].aggregate(lang_pipeline).to_list(length=300)
+            top_langs = [str(d["_id"]).strip() for d in lang_docs if d.get("_id") and str(d["_id"]).strip()]
+            cache["langs"] = top_langs
+            cache["at"] = now_ts
 
         total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
 
@@ -1453,10 +1479,17 @@ async def get_top_repositories(limit: int = Query(8, ge=1, le=50)) -> List[Dict[
 @router.get("/system-overview", summary="Xem thống kê dữ liệu toàn hệ thống Admin (UC-81)")
 async def get_system_overview() -> Dict[str, Any]:
     overview = await mongo_client.get_system_overview()
+    active_tokens = [t for t in token_manager.tokens if t.status != "DISABLED"]
+    rate_remaining = sum(int(getattr(t, "remaining", 0) or 0) for t in active_tokens)
+    rate_total = sum(int(getattr(t, "limit", 5000) or 5000) for t in active_tokens)
+    overview["rate_limit_remaining"] = rate_remaining
+    overview["rate_limit_total"] = rate_total
     overview["token_pool_summary"] = {
         "total_tokens": len(token_manager.tokens),
         "active_tokens": len([t for t in token_manager.tokens if t.status == "ACTIVE"]),
-        "rate_limited_tokens": len([t for t in token_manager.tokens if t.status == "RATE_LIMITED"])
+        "rate_limited_tokens": len([t for t in token_manager.tokens if t.status == "RATE_LIMITED"]),
+        "rate_limit_remaining": rate_remaining,
+        "rate_limit_total": rate_total,
     }
     return overview
 
@@ -1555,6 +1588,102 @@ async def get_system_logs(
             })
     except Exception as e:
         logger.warning(f"Error fetching model performance logs: {e}")
+
+    # 4. Nhật ký hoạt động đa dịch vụ (IdentityService, CommunityService, NotificationService, QualityService) từ user_activity_logs
+    if mongo_client.db is not None:
+        try:
+            act_cursor = mongo_client.db["user_activity_logs"].find({}).sort("timestamp", -1).limit(80)
+            cat_to_service = {
+                "AUTH": "IdentityService",
+                "USER": "IdentityService",
+                "CONTENT": "CommunityService",
+                "MODERATION": "CommunityService",
+                "NOTIFICATION": "NotificationService",
+                "QUALITY": "QualityService",
+                "AI": "QualityService",
+                "ANALYTICS": "CrawlerGithubService",
+                "SYSTEM": "CrawlerGithubService",
+                "SECURITY": "GatewayService",
+            }
+            async for doc in act_cursor:
+                cat = str(doc.get("category") or "SYSTEM").upper()
+                svc = cat_to_service.get(cat, "GatewayService")
+                act_status = str(doc.get("status") or "SUCCESS").upper()
+                lvl = "ERROR" if act_status == "FAILED" else ("WARNING" if act_status == "BLOCKED" else "INFO")
+                combined_logs.append({
+                    "id": f"actlog-{doc.get('id') or doc.get('_id')}",
+                    "timestamp": str(doc.get("timestamp") or datetime.now(timezone.utc).isoformat()),
+                    "service": svc,
+                    "level": lvl,
+                    "category": "AUDIT",
+                    "message": f"[{cat}] {doc.get('action_label') or doc.get('action')} (@{doc.get('username', 'system')})",
+                    "method": "EVENT",
+                    "path": f"/{cat.lower()}/{str(doc.get('action', 'activity')).lower()}",
+                    "status_code": 200 if lvl == "INFO" else (403 if lvl == "WARNING" else 500),
+                    "elapsed_ms": None,
+                    "ip": str(doc.get("ip_address") or "127.0.0.1"),
+                    "trace_id": str(doc.get("id") or "-"),
+                    "extra": {"role": doc.get("role"), "target": doc.get("target_name")},
+                })
+        except Exception as e:
+            logger.warning(f"Error mapping user_activity_logs to system logs: {e}")
+
+    # 5. Live Health Probes tới các Microservice nội bộ (cache 30s)
+    now_probe = time.time()
+    probe_cache = globals().setdefault("_SERVICE_HEALTH_LOG_CACHE", {"logs": None, "at": 0.0})
+    if probe_cache["logs"] is not None and (now_probe - probe_cache["at"]) < 30:
+        combined_logs.extend(probe_cache["logs"])
+    else:
+        import httpx
+        targets = [
+            ("GatewayService", "http://gateway-api:8080/health"),
+            ("IdentityService", "http://identity-api:8080/health"),
+            ("CommunityService", "http://community-api:8080/health"),
+            ("NotificationService", "http://notification-api:8080/health"),
+            ("QualityService", "http://quality-api:8001/api/v1/quality/health"),
+        ]
+        probe_logs: List[Dict[str, Any]] = []
+        async with httpx.AsyncClient(timeout=1.5) as probe_client:
+            for svc_name, url in targets:
+                t0 = time.time()
+                ts_now = datetime.now(timezone.utc).isoformat()
+                try:
+                    resp = await probe_client.get(url)
+                    ms = round((time.time() - t0) * 1000, 1)
+                    ok = resp.status_code < 400
+                    probe_logs.append({
+                        "id": f"health-{svc_name}-{int(now_probe)}",
+                        "timestamp": ts_now,
+                        "service": svc_name,
+                        "level": "SUCCESS" if ok else "WARNING",
+                        "category": "HEALTH_CHECK",
+                        "message": f"[HEALTH] {svc_name} responded HTTP {resp.status_code} ({ms} ms)",
+                        "method": "GET",
+                        "path": "/health",
+                        "status_code": resp.status_code,
+                        "elapsed_ms": ms,
+                        "ip": "docker-internal",
+                        "trace_id": "-",
+                    })
+                except Exception as probe_err:
+                    ms = round((time.time() - t0) * 1000, 1)
+                    probe_logs.append({
+                        "id": f"health-{svc_name}-{int(now_probe)}",
+                        "timestamp": ts_now,
+                        "service": svc_name,
+                        "level": "ERROR",
+                        "category": "HEALTH_CHECK",
+                        "message": f"[HEALTH] {svc_name} unreachable: {probe_err}",
+                        "method": "GET",
+                        "path": "/health",
+                        "status_code": 503,
+                        "elapsed_ms": ms,
+                        "ip": "docker-internal",
+                        "trace_id": "-",
+                    })
+        probe_cache["logs"] = probe_logs
+        probe_cache["at"] = now_probe
+        combined_logs.extend(probe_logs)
 
     combined_logs.sort(key=lambda x: str(x.get("timestamp", "")), reverse=True)
 
@@ -1677,7 +1806,7 @@ async def get_user_activity_logs(
     }
 
 
-@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới", dependencies=[require_admin()])
+@router.post("/user-activity-logs", status_code=201, summary="Ghi nhận nhật ký hành động người dùng mới", dependencies=[Depends(get_current_user)])
 async def record_user_activity(req: UserActivityLogRequest) -> Dict[str, Any]:
     """
     Ghi nhận một sự kiện hành động của người dùng vào collection user_activity_logs trong MongoDB Atlas.
