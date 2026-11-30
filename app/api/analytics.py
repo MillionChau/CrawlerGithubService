@@ -1480,8 +1480,8 @@ async def get_top_repositories(limit: int = Query(8, ge=1, le=50)) -> List[Dict[
 async def get_system_overview() -> Dict[str, Any]:
     overview = await mongo_client.get_system_overview()
     active_tokens = [t for t in token_manager.tokens if t.status != "DISABLED"]
-    rate_remaining = sum(int(t.rate_limit_remaining or 0) for t in active_tokens)
-    rate_total = sum(int(t.rate_limit_limit or 5000) for t in active_tokens)
+    rate_remaining = sum(int(getattr(t, "remaining", 0) or 0) for t in active_tokens)
+    rate_total = sum(int(getattr(t, "limit", 5000) or 5000) for t in active_tokens)
     overview["rate_limit_remaining"] = rate_remaining
     overview["rate_limit_total"] = rate_total
     overview["token_pool_summary"] = {
