@@ -227,6 +227,15 @@ async def trigger_retrain_now(background_tasks: BackgroundTasks) -> Dict[str, An
 
 
 # Repository Health Lookup (SCR-11 / UC-34)
+def _evaluate_repo_score_and_grade(doc: Dict[str, Any]) -> tuple[Dict[str, Any], float, str, str]:
+    """Đánh giá đồng nhất health_score, health_level và grade cho một repository."""
+    eval_res = repo_health_model.evaluate(doc)
+    health_score = round(float(eval_res["health_score"]), 1)
+    health_level = eval_res["health_level"]
+    grade = "A+" if health_score >= 85 else ("A" if health_score >= 75 else ("B" if health_score >= 60 else "C"))
+    return eval_res, health_score, health_level, grade
+
+
 @router.get("/repository-health/lookup", summary="Tra cứu sức khỏe chi tiết Repository thực tế từ MongoDB Atlas")
 async def lookup_repository_health(
     full_name: str = Query(..., description="Tên repository (owner/repo hoặc tên repo)")
@@ -377,10 +386,7 @@ async def lookup_repository_health(
     recent_prs = doc.get("recent_pull_requests", [])
     last_synced_at = doc.get("last_synced_at") or doc.get("updated_at") or "Vừa xong"
 
-    eval_res = repo_health_model.evaluate(doc)
-    health_score = round(float(eval_res["health_score"]), 1)
-    health_level = eval_res["health_level"]
-    grade = "A+" if health_score >= 85 else ("A" if health_score >= 75 else ("B" if health_score >= 60 else "C"))
+    eval_res, health_score, health_level, grade = _evaluate_repo_score_and_grade(doc)
 
     # Đồng bộ health_score & health_level mới nhất vào MongoDB để bảng /repositories khớp với /repository-health/lookup
     if not is_fallback and mongo_client.db is not None and (needs_refresh or doc.get("health_score") != health_score):
@@ -1358,16 +1364,12 @@ async def get_repositories_paginated(
         cursor = mongo_client.db["repositories"].find(query).sort(sort_field, sort_dir).skip(skip).limit(page_size)
         
         items = []
+        stale_updates = []
         async for doc in cursor:
-            score_val = doc.get("health_score")
-            level_val = doc.get("health_level")
-            if score_val is None:
-                ev = repo_health_model.evaluate(doc)
-                score_val = ev["health_score"]
-                level_val = ev["health_level"]
-            
-            score_num = round(float(score_val), 1)
-            grade = "A+" if score_num >= 85 else ("A" if score_num >= 75 else ("B" if score_num >= 60 else "C"))
+            _, score_num, level_val, grade = _evaluate_repo_score_and_grade(doc)
+            if doc.get("health_score") != score_num or doc.get("health_level") != level_val:
+                if doc.get("_id") is not None:
+                    stale_updates.append((doc["_id"], score_num, level_val))
             
             items.append({
                 "id": str(doc.get("_id", "")),
@@ -1384,6 +1386,16 @@ async def get_repositories_paginated(
                 "description": doc.get("description") or "",
                 "last_synced_at": doc.get("last_synced_at") or doc.get("updated_at") or ""
             })
+
+        # Đồng bộ ngầm các bản ghi có điểm cũ trong MongoDB để sort/filter nhất quán
+        for doc_id, s_num, l_val in stale_updates:
+            try:
+                await mongo_client.db["repositories"].update_one(
+                    {"_id": doc_id},
+                    {"$set": {"health_score": s_num, "health_level": l_val}},
+                )
+            except Exception:
+                pass
 
         # Lấy danh sách ngôn ngữ thực tế từ MongoDB (cache 5 phút để tối ưu phân trang)
         now_ts = time.time()
@@ -1431,8 +1443,7 @@ async def get_top_repositories(limit: int = Query(8, ge=1, le=50)) -> List[Dict[
                 seen_names.add(repo_name)
                 stars_val = doc.get("stars", 0)
                 forks_val = doc.get("forks", 0)
-                score = round(float(doc.get("health_score") or (min(98.0, max(50.0, 72.0 + (stars_val / 2500.0) + (forks_val / 600.0))))), 1)
-                grade = "A+" if score >= 90 else "A" if score >= 85 else "B+" if score >= 80 else "B"
+                _, score, _, grade = _evaluate_repo_score_and_grade(doc)
                 results.append({
                     "name": repo_name,
                     "stars": f"{stars_val:,}" if isinstance(stars_val, (int, float)) else str(stars_val),
