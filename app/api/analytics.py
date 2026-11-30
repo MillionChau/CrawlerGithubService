@@ -378,9 +378,19 @@ async def lookup_repository_health(
     last_synced_at = doc.get("last_synced_at") or doc.get("updated_at") or "Vừa xong"
 
     eval_res = repo_health_model.evaluate(doc)
-    health_score = eval_res["health_score"]
+    health_score = round(float(eval_res["health_score"]), 1)
     health_level = eval_res["health_level"]
     grade = "A+" if health_score >= 85 else ("A" if health_score >= 75 else ("B" if health_score >= 60 else "C"))
+
+    # Đồng bộ health_score & health_level mới nhất vào MongoDB để bảng /repositories khớp với /repository-health/lookup
+    if not is_fallback and mongo_client.db is not None and (needs_refresh or doc.get("health_score") != health_score):
+        try:
+            await mongo_client.db["repositories"].update_one(
+                {"full_name": actual_full_name},
+                {"$set": {"health_score": health_score, "health_level": health_level}},
+            )
+        except Exception as sync_err:
+            logger.warning(f"Error syncing health_score for {actual_full_name}: {sync_err}")
 
     components = eval_res["components"]
     activity_score = components.get("activity_score", 75.0)
@@ -862,14 +872,6 @@ async def get_technology_catalog() -> Dict[str, Any]:
     return result
 
 
-@router.get("/language-health/history")
-async def get_language_health_history(
-    language: str = Query(..., description="Tên ngôn ngữ lập trình (vd: Python)"),
-    limit: int = Query(30, ge=1, le=100)
-) -> List[Dict[str, Any]]:
-    return await DatabaseDataLoader.get_language_health_history(language=language, limit=limit)
-
-
 @router.post("/forecast")
 async def forecast_technology(request: ForecastRequest) -> Dict[str, Any]:
     """
@@ -1220,12 +1222,15 @@ async def get_trend_chart(
 async def get_tech_radar(tech: str) -> Dict[str, Any]:
     summary = await DatabaseDataLoader.get_language_summary()
     lang = next((l for l in summary if l.get("language", "").lower() == tech.lower()), None)
+    clean_evals = await DatabaseDataLoader.get_aggregated_clean_language_evaluations(languages=[tech])
+    clean_lang = clean_evals[0] if clean_evals else None
+
     if not lang:
         h = int(hashlib.md5(tech.lower().encode()).hexdigest(), 16)
         lang = {
             "language": tech,
-            "repository_count": 500 + (h % 3000),
-            "total_stars": 25000 + (h % 200000),
+            "repository_count": clean_lang.get("repository_count", 500 + (h % 3000)) if clean_lang else 500 + (h % 3000),
+            "total_stars": clean_lang.get("total_stars", 25000 + (h % 200000)) if clean_lang else 25000 + (h % 200000),
             "total_forks": 5000 + (h % 40000),
             "commit_activity_index": 60.0 + (h % 35),
             "contributor_activity_index": 65.0 + ((h >> 4) % 30),
@@ -1234,12 +1239,12 @@ async def get_tech_radar(tech: str) -> Dict[str, Any]:
         }
 
     eval_res = lang_health_model.evaluate(lang)
-    health_score = eval_res["health_score"]
-    health_level = eval_res["health_level"]
+    health_score = clean_lang["current_score"] if clean_lang else eval_res["health_score"]
+    health_level = clean_lang.get("health_level", eval_res["health_level"]) if clean_lang else eval_res["health_level"]
     metrics = eval_res.get("metrics", {})
 
-    repo_count = int(lang.get("repository_count", 0))
-    total_stars = int(lang.get("total_stars", 0))
+    repo_count = int(clean_lang.get("repository_count") or lang.get("repository_count", 0)) if clean_lang else int(lang.get("repository_count", 0))
+    total_stars = int(clean_lang.get("total_stars") or lang.get("total_stars", 0)) if clean_lang else int(lang.get("total_stars", 0))
     total_forks = int(lang.get("total_forks", 0))
 
     stars_str = f"{total_stars / 1000:.1f}k" if total_stars >= 1000 else str(total_stars)
@@ -1254,7 +1259,7 @@ async def get_tech_radar(tech: str) -> Dict[str, Any]:
     }
 
     return {
-        "name": lang.get("language", tech),
+        "name": clean_lang["language"] if clean_lang else lang.get("language", tech),
         "health_score": health_score,
         "health_level": health_level,
         "repository_count": repo_count,
@@ -1263,7 +1268,7 @@ async def get_tech_radar(tech: str) -> Dict[str, Any]:
         "total_forks": forks_str,
         "raw_forks": total_forks,
         "commit_activity": round(float(lang.get("commit_activity_index", 70.0)), 1),
-        "growth_rate": f"+{lang.get('star_growth_rate', 0.05) * 100:.1f}%",
+        "growth_rate": clean_lang["growth"] if clean_lang else f"+{lang.get('star_growth_rate', 0.05) * 100:.1f}%",
         "radar_axes": radar_axes
     }
 
@@ -1300,36 +1305,6 @@ async def compare_technologies(
             for axis in radar1["radar_axes"].keys()
         }
     }
-
-
-@router.get("/available-techs", summary="Danh sách các hệ sinh thái công nghệ để so sánh đối đầu")
-async def get_available_technologies() -> List[Dict[str, Any]]:
-    summary = await DatabaseDataLoader.get_language_summary()
-    valid_langs = [l for l in summary if l.get("language") and l.get("language") not in ["Unknown", "Jupyter Notebook", "Shell", "HTML"]] if summary else []
-    sorted_langs = sorted(valid_langs, key=lambda x: (x.get("repository_count", 0) * 1000 + x.get("total_stars", 0)), reverse=True)[:12]
-
-    results = []
-    for l in sorted_langs:
-        h_score = l.get("health_score", 75.0)
-        h_level = l.get("health_level", "HEALTHY" if h_score >= 80 else "MODERATE")
-        growth_rate = l.get("star_growth_rate", 0.04)
-        trend_pct = round(growth_rate * 100, 1)
-        trend_str = f"+{trend_pct}%" if trend_pct >= 0 else f"{trend_pct}%"
-        results.append({
-            "name": l["language"],
-            "repo_count": l.get("repository_count", 0),
-            "total_stars": l.get("total_stars", 0),
-            "total_forks": l.get("total_forks", 0),
-            "health_score": h_score,
-            "health_level": h_level,
-            "growth_rate": growth_rate,
-            "trend": trend_str,
-            "stock": l.get("stock", {}),
-            "flow": l.get("flow", {}),
-            "momentum": l.get("momentum", {}),
-            "cohort": l.get("cohort", {})
-        })
-    return results
 
 
 @router.get("/repositories", summary="Lấy danh sách Repositories từ MongoDB với bộ lọc ngôn ngữ, số sao, điểm số và phân trang")
