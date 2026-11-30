@@ -1479,10 +1479,17 @@ async def get_top_repositories(limit: int = Query(8, ge=1, le=50)) -> List[Dict[
 @router.get("/system-overview", summary="Xem thống kê dữ liệu toàn hệ thống Admin (UC-81)")
 async def get_system_overview() -> Dict[str, Any]:
     overview = await mongo_client.get_system_overview()
+    active_tokens = [t for t in token_manager.tokens if t.status != "DISABLED"]
+    rate_remaining = sum(int(t.rate_limit_remaining or 0) for t in active_tokens)
+    rate_total = sum(int(t.rate_limit_limit or 5000) for t in active_tokens)
+    overview["rate_limit_remaining"] = rate_remaining
+    overview["rate_limit_total"] = rate_total
     overview["token_pool_summary"] = {
         "total_tokens": len(token_manager.tokens),
         "active_tokens": len([t for t in token_manager.tokens if t.status == "ACTIVE"]),
-        "rate_limited_tokens": len([t for t in token_manager.tokens if t.status == "RATE_LIMITED"])
+        "rate_limited_tokens": len([t for t in token_manager.tokens if t.status == "RATE_LIMITED"]),
+        "rate_limit_remaining": rate_remaining,
+        "rate_limit_total": rate_total,
     }
     return overview
 
@@ -1581,6 +1588,102 @@ async def get_system_logs(
             })
     except Exception as e:
         logger.warning(f"Error fetching model performance logs: {e}")
+
+    # 4. Nhật ký hoạt động đa dịch vụ (IdentityService, CommunityService, NotificationService, QualityService) từ user_activity_logs
+    if mongo_client.db is not None:
+        try:
+            act_cursor = mongo_client.db["user_activity_logs"].find({}).sort("timestamp", -1).limit(80)
+            cat_to_service = {
+                "AUTH": "IdentityService",
+                "USER": "IdentityService",
+                "CONTENT": "CommunityService",
+                "MODERATION": "CommunityService",
+                "NOTIFICATION": "NotificationService",
+                "QUALITY": "QualityService",
+                "AI": "QualityService",
+                "ANALYTICS": "CrawlerGithubService",
+                "SYSTEM": "CrawlerGithubService",
+                "SECURITY": "GatewayService",
+            }
+            async for doc in act_cursor:
+                cat = str(doc.get("category") or "SYSTEM").upper()
+                svc = cat_to_service.get(cat, "GatewayService")
+                act_status = str(doc.get("status") or "SUCCESS").upper()
+                lvl = "ERROR" if act_status == "FAILED" else ("WARNING" if act_status == "BLOCKED" else "INFO")
+                combined_logs.append({
+                    "id": f"actlog-{doc.get('id') or doc.get('_id')}",
+                    "timestamp": str(doc.get("timestamp") or datetime.now(timezone.utc).isoformat()),
+                    "service": svc,
+                    "level": lvl,
+                    "category": "AUDIT",
+                    "message": f"[{cat}] {doc.get('action_label') or doc.get('action')} (@{doc.get('username', 'system')})",
+                    "method": "EVENT",
+                    "path": f"/{cat.lower()}/{str(doc.get('action', 'activity')).lower()}",
+                    "status_code": 200 if lvl == "INFO" else (403 if lvl == "WARNING" else 500),
+                    "elapsed_ms": None,
+                    "ip": str(doc.get("ip_address") or "127.0.0.1"),
+                    "trace_id": str(doc.get("id") or "-"),
+                    "extra": {"role": doc.get("role"), "target": doc.get("target_name")},
+                })
+        except Exception as e:
+            logger.warning(f"Error mapping user_activity_logs to system logs: {e}")
+
+    # 5. Live Health Probes tới các Microservice nội bộ (cache 30s)
+    now_probe = time.time()
+    probe_cache = globals().setdefault("_SERVICE_HEALTH_LOG_CACHE", {"logs": None, "at": 0.0})
+    if probe_cache["logs"] is not None and (now_probe - probe_cache["at"]) < 30:
+        combined_logs.extend(probe_cache["logs"])
+    else:
+        import httpx
+        targets = [
+            ("GatewayService", "http://gateway-api:8080/health"),
+            ("IdentityService", "http://identity-api:8080/health"),
+            ("CommunityService", "http://community-api:8080/health"),
+            ("NotificationService", "http://notification-api:8080/health"),
+            ("QualityService", "http://quality-api:8001/api/v1/quality/health"),
+        ]
+        probe_logs: List[Dict[str, Any]] = []
+        async with httpx.AsyncClient(timeout=1.5) as probe_client:
+            for svc_name, url in targets:
+                t0 = time.time()
+                ts_now = datetime.now(timezone.utc).isoformat()
+                try:
+                    resp = await probe_client.get(url)
+                    ms = round((time.time() - t0) * 1000, 1)
+                    ok = resp.status_code < 400
+                    probe_logs.append({
+                        "id": f"health-{svc_name}-{int(now_probe)}",
+                        "timestamp": ts_now,
+                        "service": svc_name,
+                        "level": "SUCCESS" if ok else "WARNING",
+                        "category": "HEALTH_CHECK",
+                        "message": f"[HEALTH] {svc_name} responded HTTP {resp.status_code} ({ms} ms)",
+                        "method": "GET",
+                        "path": "/health",
+                        "status_code": resp.status_code,
+                        "elapsed_ms": ms,
+                        "ip": "docker-internal",
+                        "trace_id": "-",
+                    })
+                except Exception as probe_err:
+                    ms = round((time.time() - t0) * 1000, 1)
+                    probe_logs.append({
+                        "id": f"health-{svc_name}-{int(now_probe)}",
+                        "timestamp": ts_now,
+                        "service": svc_name,
+                        "level": "ERROR",
+                        "category": "HEALTH_CHECK",
+                        "message": f"[HEALTH] {svc_name} unreachable: {probe_err}",
+                        "method": "GET",
+                        "path": "/health",
+                        "status_code": 503,
+                        "elapsed_ms": ms,
+                        "ip": "docker-internal",
+                        "trace_id": "-",
+                    })
+        probe_cache["logs"] = probe_logs
+        probe_cache["at"] = now_probe
+        combined_logs.extend(probe_logs)
 
     combined_logs.sort(key=lambda x: str(x.get("timestamp", "")), reverse=True)
 
